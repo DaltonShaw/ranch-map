@@ -692,15 +692,13 @@ function openDetails(p) {
   openSheet(`<div class="detail-top"><span class="badge" style="background:${t.c}33">${t.e}</span><div style="min-width:0"><h3>${esc(p.name)}</h3><div class="sub" style="color:var(--muted)">${esc(t.label)}</div></div></div>
     ${d != null ? `<div><div class="big">${fmtDist(d)}</div><div style="color:var(--muted)">to the ${DIRW[Math.round(b / 45) % 8]} (${Math.round(b)}°)</div></div>` : ""}
     ${p.note ? `<p style="margin:0">${esc(p.note)}</p>` : ""}
-    <div class="mono">${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}${p.acc ? " · saved " + fmtAcc(p.acc) : ""}</div>
     <button class="btn" id="dGo">Take me there</button>
     <div class="btnrow"><button class="btn ghost" id="dShow">Show on map</button><button class="btn ghost" id="dEdit">Edit</button></div>
-    <div class="btnrow"><button class="btn ghost" id="dCopy">Copy coordinates</button><button class="btn ghost" id="dDel">Delete</button></div>
+    <button class="btn ghost" id="dDel">Delete</button>
     <div class="confirm" id="dConfirm" hidden><span>Delete “${esc(p.name)}”?</span><div class="btnrow"><button class="btn danger" id="dYes">Delete</button><button class="btn ghost" id="dNo">Keep</button></div></div>`);
   $("dGo").onclick = () => { closeSheet(); startNav(p.id); };
   $("dShow").onclick = () => { closeSheet(); showTab("map"); const q = toXY(p.lat, p.lon); S.view.cx = q.x; S.view.cy = q.y; S.view.scale = Math.max(S.view.scale, 1); setFollow(false); save(); dirty(); };
   $("dEdit").onclick = () => openEditor(p);
-  $("dCopy").onclick = async () => { const s = `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`; try { await navigator.clipboard.writeText(s); toast("Copied " + s); } catch (e) { toast(s); } };
   $("dDel").onclick = () => { $("dConfirm").hidden = false; };
   $("dNo").onclick = () => { $("dConfirm").hidden = true; };
   $("dYes").onclick = () => { S.points = S.points.filter(x => x.id !== p.id); if (navTarget === p.id) stopNav(); save(true); closeSheet(); refreshAll(); toast("Deleted"); };
@@ -716,11 +714,8 @@ function openEditor(p, opts = {}) {
     <div class="types" id="eTypes">${Object.entries(TYPES).map(([k, t]) => `<button data-k="${k}" aria-pressed="${draft.type === k}"><span>${t.e}</span>${t.label}</button>`).join("")}</div>
     <label class="field">Name<input id="eName" value="${esc(draft.name)}" maxlength="60" autocomplete="off"></label>
     <label class="field">Note (optional)<textarea id="eNote" maxlength="300" placeholder="Corn, fill every 2 weeks · Lock code 1234 · Camera faces east">${esc(draft.note)}</textarea></label>
-    <div class="field">Location
-      <div class="coords"><input id="eLat" inputmode="decimal" placeholder="Latitude" value="${draft.lat != null ? draft.lat.toFixed(6) : ""}" aria-label="Latitude"><input id="eLon" inputmode="decimal" placeholder="Longitude" value="${draft.lon != null ? draft.lon.toFixed(6) : ""}" aria-label="Longitude"></div>
-      <span class="fixnote" id="eFix">${opts.how === "pin" ? "Placed where you held the map. You can type exact numbers too." : ""}</span>
-    </div>
-    <button class="btn ghost" id="eHere">Use my spot right now</button>
+    <p class="fixnote" id="eFix" style="margin:0">${opts.how === "pin" ? "Placed where you held the map." : isNew ? "" : "The location stays the same unless you tap the button below."}</p>
+    <button class="btn ghost" id="eHere">${isNew ? "Use my spot right now" : "Move it to my spot right now"}</button>
     <div class="btnrow"><button class="btn" id="eSave">Save</button><button class="btn ghost" id="eCancel">Cancel</button></div>`);
   $("eTypes").querySelectorAll("button").forEach(b => b.onclick = () => {
     draft.type = b.dataset.k; $("eTypes").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
@@ -734,17 +729,16 @@ function openEditor(p, opts = {}) {
     if ($("sheet").hidden) return;
     $("eHere").disabled = false; $("eSave").disabled = false;
     if (!r) { $("eFix").textContent = "Couldn't get GPS. Try again."; return; }
-    draft.acc = Math.round(r.acc); $("eLat").value = r.lat.toFixed(6); $("eLon").value = r.lon.toFixed(6);
+    draft.acc = Math.round(r.acc); draft.lat = r.lat; draft.lon = r.lon;
     $("eFix").textContent = "Saved from GPS, accurate to about " + fmtAcc(r.acc) + (r.acc > 15 ? ". That's rough; open sky helps." : ".");
   };
   $("eHere").onclick = grab;
   if (opts.how === "gps") grab();
   $("eCancel").onclick = closeSheet;
   $("eSave").onclick = () => {
-    const lat = parseFloat($("eLat").value), lon = parseFloat($("eLon").value);
-    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || isNaN(lat) || isNaN(lon)) { $("eFix").textContent = "Enter a latitude and longitude, or tap Use my spot right now."; return; }
-    if (draft.lat !== lat || draft.lon !== lon) { if (Math.abs((draft.lat ?? 999) - lat) > 1e-6 || Math.abs((draft.lon ?? 999) - lon) > 1e-6) { if (opts.how !== "gps" && !$("eFix").textContent.startsWith("Saved from GPS")) draft.acc = null; } }
-    draft.lat = lat; draft.lon = lon; draft.name = $("eName").value.trim() || (TYPES[draft.type] || TYPES.other).label; draft.note = $("eNote").value.trim(); draft.updated = Date.now();
+    if (draft.lat == null || draft.lon == null) { $("eFix").textContent = "Tap Use my spot right now to set where this place is."; return; }
+    const lat = draft.lat, lon = draft.lon;
+    draft.name = $("eName").value.trim() || (TYPES[draft.type] || TYPES.other).label; draft.note = $("eNote").value.trim(); draft.updated = Date.now();
     setAnchor(lat, lon);
     const i = S.points.findIndex(x => x.id === draft.id); if (i >= 0) S.points[i] = draft; else S.points.push(draft);
     save(true); closeSheet(); refreshAll(); toast(isNew ? "Saved " + draft.name : "Updated");
