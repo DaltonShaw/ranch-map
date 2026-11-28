@@ -112,6 +112,7 @@ nav.tabs button[aria-selected="true"] { color: var(--accent); background: var(--
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .field input, .field textarea { font: 16px var(--font); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
 .field textarea { min-height: 70px; resize: vertical; }
+.field select { font: 16px var(--font); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
 .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 .types button { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; }
 .types button span { font-size: 22px; line-height: 1; }
@@ -160,6 +161,7 @@ nav.tabs button[aria-selected="true"] { color: var(--accent); background: var(--
         <button class="fab" id="zinBtn" aria-label="Zoom in">+</button>
         <button class="fab" id="zoutBtn" aria-label="Zoom out">−</button>
         <button class="fab" id="fitBtn" aria-label="Show all places"><small>ALL</small></button>
+        <button class="fab" id="satBtn" aria-pressed="true" aria-label="Satellite photos"><small>SAT</small></button>
         <button class="fab rec" id="recBtn" aria-pressed="false" aria-label="Record my trail"><small>TRAIL</small></button>
       </div>
       <button class="mark" id="markBtn">＋ Mark spot</button>
@@ -198,9 +200,25 @@ nav.tabs button[aria-selected="true"] { color: var(--accent); background: var(--
           <button class="btn ghost" id="clrTrail">Clear trail</button>
         </div>
         <div class="card">
+          <h2>Satellite photos</h2>
+          <p>Download photos of your land while you have signal. After that they show on the map with no signal. Do this inside the Ranch Map app on your home screen, not in Safari, because the two keep separate copies.</p>
+          <label class="field">How much area
+            <select id="satRadius">
+              <option value="1">1 mile around me (sharpest)</option>
+              <option value="2" selected>2 miles around me</option>
+              <option value="4">4 miles around me</option>
+            </select>
+          </label>
+          <p id="satEst"></p>
+          <div class="btnrow"><button class="btn" id="satDl">Download photos</button><button class="btn ghost" id="satStop" hidden>Stop</button></div>
+          <p id="satProg" aria-live="polite"></p>
+          <button class="btn ghost" id="satDel">Delete downloaded photos</button>
+          <div class="confirm" id="satDelConfirm" hidden><span>Delete the downloaded satellite photos from this phone? Your places stay.</span><div class="btnrow"><button class="btn danger" id="satDelYes">Delete photos</button><button class="btn ghost" id="satDelNo">Keep</button></div></div>
+        </div>
+        <div class="card">
           <h2>Using it with no signal</h2>
           <p>GPS works without cell service. Open this app once with internet, then add it to your home screen: in Safari tap Share, then Add to Home Screen. After that it opens anywhere on the ranch.</p>
-          <p>The map shows your places and trail on a grid, not a satellite photo. Satellite pictures need internet.</p>
+          <p>Satellite photos only show offline for the area you downloaded. Outside it you see a grid. The home screen app and Safari keep separate places, so if you saved places in Safari, use Save backup there and Load backup in the app.</p>
         </div>
         <div class="card">
           <h2>Start over</h2>
@@ -255,7 +273,7 @@ const TYPES = {
 
 // ---------- state ----------
 const KEY = "ranchmap.v1";
-const S = { points: [], track: [], recording: false, units: "imperial", night: false, anchor: null, view: null };
+const S = { points: [], track: [], recording: false, units: "imperial", night: false, sat: true, anchor: null, view: null };
 try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s) Object.assign(S, s); } catch (e) {}
 let saveTimer = null;
 function save(now) {
@@ -387,6 +405,8 @@ function draw() {
   $("mapHint").hidden = !!(S.anchor && (S.points.length || pos)) && $("mapHint").dataset.sticky !== "1";
   if (!S.anchor || !S.view) return;
   const v = S.view;
+  if (S.sat) drawSat(v);
+  const INK = S.sat ? "#ffffff" : colors["--ink"], HALO = S.sat ? "rgba(0,0,0,.75)" : colors["--label-halo"];
   // grid
   const step = niceStep(110 / v.scale);
   const x0 = v.cx - W / 2 / v.scale, x1 = v.cx + W / 2 / v.scale, y0 = v.cy - H / 2 / v.scale, y1 = v.cy + H / 2 / v.scale;
@@ -415,8 +435,8 @@ function draw() {
     ctx.font = "16px -apple-system, 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif"; ctx.fillText(t.e, X, Y + 1);
     if (showLabels) {
       ctx.font = "600 13px -apple-system, system-ui, sans-serif";
-      ctx.lineWidth = 4; ctx.strokeStyle = colors["--label-halo"]; ctx.strokeText(p.name, X, Y + 27);
-      ctx.fillStyle = colors["--ink"]; ctx.fillText(p.name, X, Y + 27);
+      ctx.lineWidth = 4; ctx.strokeStyle = HALO; ctx.strokeText(p.name, X, Y + 27);
+      ctx.fillStyle = INK; ctx.fillText(p.name, X, Y + 27);
     }
   }
   // you
@@ -429,17 +449,110 @@ function draw() {
     ctx.beginPath(); ctx.arc(X, Y, 9, 0, Math.PI * 2); ctx.fillStyle = colors["--you"]; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff"; ctx.stroke();
   }
   // north arrow
-  ctx.save(); ctx.translate(26, 30); ctx.fillStyle = colors["--ink"]; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(7, 6); ctx.lineTo(0, 2); ctx.lineTo(-7, 6); ctx.closePath(); ctx.fill();
-  ctx.font = "700 11px system-ui, sans-serif"; ctx.fillText("N", 0, 16); ctx.restore();
+  ctx.save(); ctx.translate(26, 30); ctx.fillStyle = INK; ctx.strokeStyle = HALO; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(7, 6); ctx.lineTo(0, 2); ctx.lineTo(-7, 6); ctx.closePath(); ctx.stroke(); ctx.fill();
+  ctx.font = "700 11px system-ui, sans-serif"; ctx.strokeText("N", 0, 16); ctx.fillText("N", 0, 16); ctx.restore();
   // scale bar
   const metric = S.units === "metric", unitM = metric ? 1 : 0.9144;
   let len = niceStep(100 / v.scale / unitM), label;
   if (!metric && len * unitM >= 1609.344 / 2) { const mi = niceStep(100 / v.scale / 1609.344); len = mi * 1609.344 / unitM; label = mi + " mi"; }
   else if (metric && len >= 1000) label = (len / 1000) + " km"; else label = len + (metric ? " m" : " yd");
   const px = len * unitM * v.scale, bx = 14, by = H - 88;
-  ctx.strokeStyle = colors["--ink"]; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx, by - 6); ctx.lineTo(bx, by); ctx.lineTo(bx + px, by); ctx.lineTo(bx + px, by - 6); ctx.stroke();
-  ctx.textAlign = "left"; ctx.font = "600 12px system-ui, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = colors["--label-halo"]; ctx.strokeText(label, bx + 4, by - 12); ctx.fillStyle = colors["--ink"]; ctx.fillText(label, bx + 4, by - 12);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx, by - 6); ctx.lineTo(bx, by); ctx.lineTo(bx + px, by); ctx.lineTo(bx + px, by - 6); ctx.stroke();
+  ctx.textAlign = "left"; ctx.font = "600 12px system-ui, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = HALO; ctx.strokeText(label, bx + 4, by - 12); ctx.fillStyle = INK; ctx.fillText(label, bx + 4, by - 12);
+  if (S.sat) { ctx.textAlign = "right"; ctx.font = "600 10px system-ui, sans-serif"; ctx.strokeText("Imagery: USGS", W - 8, H - 8); ctx.fillText("Imagery: USGS", W - 8, H - 8); }
 }
+
+// ---------- satellite photos (USGS, public domain) ----------
+const TILE_HOST = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/";
+const tileUrl = (z, x, y) => `${TILE_HOST}${z}/${y}/${x}`;
+const MAXZ = 18, TILE_CACHE = "ranch-tiles";
+const lon2tx = (lon, z) => (lon + 180) / 360 * Math.pow(2, z);
+const lat2ty = (lat, z) => { const r = rad(lat); return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z); };
+const tx2lon = (x, z) => x / Math.pow(2, z) * 360 - 180;
+const ty2lat = (y, z) => deg(Math.atan(Math.sinh(Math.PI - 2 * Math.PI * y / Math.pow(2, z))));
+const tiles = new Map();
+function tileImg(z, x, y, load) {
+  const k = z + "/" + x + "/" + y; let t = tiles.get(k);
+  if (t) { tiles.delete(k); if (t.failed && load && Date.now() > t.retry) t = null; else tiles.set(k, t); }
+  if (!t) {
+    if (!load) return null;
+    t = { img: new Image(), ok: false, failed: false };
+    t.img.decoding = "async";
+    t.img.onload = () => { t.ok = true; dirty(); };
+    t.img.onerror = () => { t.failed = true; t.retry = Date.now() + 20000; };
+    t.img.src = tileUrl(z, x, y); tiles.set(k, t);
+    if (tiles.size > 700) tiles.delete(tiles.keys().next().value);
+  }
+  return t.ok ? t.img : null;
+}
+function drawSat(v) {
+  const nw = toLL(v.cx - W / 2 / v.scale, v.cy + H / 2 / v.scale), se = toLL(v.cx + W / 2 / v.scale, v.cy - H / 2 / v.scale);
+  const lat = (nw.lat + se.lat) / 2;
+  let z = Math.round(Math.log2(156543.03 * Math.cos(rad(lat)) * v.scale * 1.3)); z = Math.max(3, Math.min(MAXZ, z));
+  let x0, x1, y0, y1;
+  for (;;) { x0 = Math.floor(lon2tx(nw.lon, z)); x1 = Math.floor(lon2tx(se.lon, z)); y0 = Math.floor(lat2ty(nw.lat, z)); y1 = Math.floor(lat2ty(se.lat, z));
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 120 || z <= 3) break; z--; }
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const a = toXY(ty2lat(y, z), tx2lon(x, z)), b = toXY(ty2lat(y + 1, z), tx2lon(x + 1, z));
+    const dx = sx(a.x), dy = sy(a.y), dw = sx(b.x) - dx + 0.6, dh = sy(b.y) - dy + 0.6;
+    const img = tileImg(z, x, y, true);
+    if (img) { ctx.drawImage(img, dx, dy, dw, dh); continue; }
+    for (let k = 1; k <= 6 && z - k >= 0; k++) {
+      const p = tileImg(z - k, x >> k, y >> k, k <= 2);
+      if (p) { const s = (p.naturalWidth || 256) / (1 << k); ctx.drawImage(p, (x - ((x >> k) << k)) * s, (y - ((y >> k) << k)) * s, s, s, dx, dy, dw, dh); break; }
+    }
+  }
+}
+function satCenter() { if (pos) return { lat: pos.lat, lon: pos.lon, where: "where you are now" };
+  if (S.view && S.anchor) { const c = toLL(S.view.cx, S.view.cy); return { lat: c.lat, lon: c.lon, where: "the middle of the map" }; } return null; }
+function tileList(lat, lon, miles) {
+  const maxz = miles <= 1 ? 18 : miles <= 2 ? 17 : 16, r = miles * 1609.344, dLat = r / MLAT, dLon = r / (MLAT * Math.cos(rad(lat))), list = [];
+  for (let z = 11; z <= maxz; z++) {
+    const xa = Math.floor(lon2tx(lon - dLon, z)), xb = Math.floor(lon2tx(lon + dLon, z)), ya = Math.floor(lat2ty(lat + dLat, z)), yb = Math.floor(lat2ty(lat - dLat, z));
+    for (let x = xa; x <= xb; x++) for (let y = ya; y <= yb; y++) list.push(tileUrl(z, x, y));
+  }
+  return list;
+}
+function satEstimate() {
+  const c = satCenter(), el = $("satEst");
+  if (!c) { el.textContent = "Waiting for GPS to know where your ranch is."; return; }
+  const n = tileList(c.lat, c.lon, +$("satRadius").value).length;
+  el.textContent = `About ${n} photos, roughly ${Math.max(1, Math.round(n * 22 / 1024))} MB, centered on ${c.where}. Use Wi‑Fi if you can.`;
+}
+async function satStored() {
+  try { const c = await caches.open(TILE_CACHE); const n = (await c.keys()).length; if (!dl) $("satProg").textContent = n ? `${n} photos saved on this phone.` : "No photos downloaded yet."; } catch (e) { $("satProg").textContent = "This browser can't save photos for offline. Open the app from your home screen."; }
+}
+let dl = null;
+async function satDownload() {
+  const c = satCenter(); if (!c) { toast("Waiting for GPS."); return; }
+  if (!("caches" in window)) { toast("This browser can't save photos for offline."); return; }
+  try { await navigator.storage?.persist?.(); } catch (e) {}
+  const list = tileList(c.lat, c.lon, +$("satRadius").value), cache = await caches.open(TILE_CACHE);
+  dl = { stop: false }; $("satDl").disabled = true; $("satStop").hidden = false;
+  let i = 0, done = 0, fail = 0, me = dl, corsOK = null, lastErr = "";
+  const show = () => { $("satProg").textContent = `Downloading ${done} of ${list.length}…` + (fail ? ` (${fail} failed)` : ""); };
+  async function worker() {
+    while (i < list.length && !me.stop) {
+      const u = list[i++];
+      try {
+        if (!(await cache.match(u))) {
+          let r = null;
+          if (corsOK !== false) { try { r = await fetch(u, { mode: "cors" }); corsOK = true; } catch (e) { if (corsOK === null) corsOK = false; else throw e; } }
+          if (!r) r = await fetch(u, { mode: "no-cors" });
+          if (r.ok || r.type === "opaque") await cache.put(u, r); else fail++;
+        }
+      } catch (e) { fail++; lastErr = e && e.name === "QuotaExceededError" ? "full" : "net"; }
+      done++; if (done % 5 === 0 || done === list.length) show();
+    }
+  }
+  show(); await Promise.all(Array.from({ length: 6 }, worker));
+  dl = null; $("satDl").disabled = false; $("satStop").hidden = true;
+  if (me.stop) $("satProg").textContent = `Stopped. ${done} of ${list.length} saved. Tap Download again to finish.`;
+  else if (fail > list.length * 0.5) $("satProg").textContent = lastErr === "full" ? `Phone storage for this app is full after ${list.length - fail} photos. Try a smaller area.` : `Most photos failed (${fail}). Check your signal and try again.`;
+  else { $("satProg").textContent = `Done. ${list.length - fail} photos saved for offline.` + (fail ? ` ${fail} failed; tap Download again to retry them.` : ""); toast("Satellite photos saved"); }
+  tiles.forEach((t, k) => { if (t.failed) tiles.delete(k); }); dirty();
+}
+function setSat(on) { S.sat = on; $("satBtn").setAttribute("aria-pressed", on); save(); dirty(); }
 
 // ---------- map touch ----------
 const ptrs = new Map(); let drag = null, pinch = null, lpTimer = null;
@@ -684,13 +797,21 @@ function guessType(n) { n = n.toLowerCase();
   for (const [k, re] of [["feeder", /feed/], ["stand", /stand|blind/], ["pond", /pond|tank|lake/], ["gate", /gate/], ["house", /house|home|cabin/], ["barn", /barn|shed/], ["camera", /cam/], ["trough", /trough|water/], ["parking", /truck|park|road/]]) if (re.test(n)) return k;
   return "other"; }
 
+$("satBtn").onclick = () => setSat(!S.sat);
+$("satRadius").onchange = satEstimate;
+$("satDl").onclick = satDownload;
+$("satStop").onclick = () => { if (dl) dl.stop = true; };
+$("satDel").onclick = () => { $("satDelConfirm").hidden = false; };
+$("satDelNo").onclick = () => { $("satDelConfirm").hidden = true; };
+$("satDelYes").onclick = async () => { try { await caches.delete(TILE_CACHE); } catch (e) {} tiles.clear(); $("satDelConfirm").hidden = true; satStored(); dirty(); toast("Photos deleted"); };
+
 // ---------- tabs ----------
 function showTab(v) {
   ["map", "places", "more"].forEach(k => $(k).hidden = k !== v);
   document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.view === v));
   if (v === "map") requestAnimationFrame(resize);
   if (v === "places") { renderFilters(); renderList(); }
-  if (v === "more") updateTrailInfo();
+  if (v === "more") { updateTrailInfo(); satEstimate(); satStored(); }
 }
 document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => showTab(b.dataset.view));
 function refreshAll() { renderFilters(); renderList(); updateTrailInfo(); dirty(); }
@@ -699,7 +820,7 @@ function refreshAll() { renderFilters(); renderList(); updateTrailInfo(); dirty(
 readColors();
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => { readColors(); dirty(); });
 window.addEventListener("resize", resize);
-setUnits(S.units); setNight(S.night); $("recBtn").setAttribute("aria-pressed", S.recording);
+setUnits(S.units); setNight(S.night); setSat(S.sat); $("recBtn").setAttribute("aria-pressed", S.recording);
 resize(); startGPS(); refreshAll();
 if (S.anchor && S.points.length) { follow = false; $("followBtn").setAttribute("aria-pressed", false); }
 document.addEventListener("visibilitychange", async () => { if (!document.hidden && navTarget && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {} } });
