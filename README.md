@@ -9,6 +9,7 @@ A free offline GPS map for ranches, farms and hunting land. Open it once with si
 - **Save places** like the house, deer feeders, stands, ponds, gates, troughs and trail cameras, with notes.
 - **Take me there:** a big arrow and the distance to any saved place, using the phone's compass.
 - **Trail:** records where you walk so you can find your way back.
+- **Property line:** draw your fence line with the cross or from a trail. It shows acreage, distance to the line, and warns you when you cross it.
 - **Satellite photos** from USGS (public domain) that you can download for offline use.
 - **Your own map photo:** add a drone or aerial photo and line it up using two saved places, for a sharp map that works offline.
 - **Night mode** in red, backups to share places with family, and GPX export for onX, Garmin and Google Earth.

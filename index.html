@@ -64,6 +64,13 @@ main { position: relative; overflow: hidden; }
 .mark { border: 0; background: var(--accent); color: var(--accent-ink);
   font-weight: 700; font-size: 17px; padding: 14px 20px; border-radius: 99px; box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; }
 .mark.alt { background: var(--panel); color: var(--ink); box-shadow: var(--shadow), inset 0 0 0 2px var(--accent); }
+.linepill { position: absolute; left: max(12px, env(safe-area-inset-left, 0px)); top: 62px; font: 700 12px var(--font); padding: 5px 10px; border-radius: 99px;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.linepill.out { background: var(--bad); color: #fff; border-color: var(--bad); }
+.editbtns { position: absolute; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); bottom: 12px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 460px; margin: 0 auto; }
+.editbtns .btn { box-shadow: var(--shadow); }
+.editbtns .btn.ghost { background: var(--panel); }
 .maphint { position: absolute; left: max(12px, env(safe-area-inset-left, 0px)); right: 70px; top: 12px; background: var(--panel); border: 1px solid var(--line);
   border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
 .maphint b { font-size: 15px; }
@@ -180,7 +187,15 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
         <button class="fab" id="satBtn" aria-pressed="true" aria-label="Satellite photos"><small>SAT</small></button>
         <button class="fab rec" id="recBtn" aria-pressed="false" aria-label="Record my trail"><small>TRAIL</small></button>
       </div>
-      <div class="markbar"><button class="mark" id="markBtn">＋ My spot</button><button class="mark alt" id="crossBtn">✚ At cross</button></div>
+      <div class="linepill" id="linePill" hidden></div>
+      <div class="maphint" id="editTop" hidden><b>Drawing your property line</b><span id="editInfo"></span><button class="btn ghost" id="lnCancel" style="padding:8px">Cancel</button></div>
+      <div class="editbtns" id="editBtns" hidden>
+        <button class="btn ghost" id="lnUndo">Undo</button>
+        <button class="btn ghost" id="lnHere">＋ Corner at my spot</button>
+        <button class="btn" id="lnCross">✚ Corner at cross</button>
+        <button class="btn" id="lnDone">Done</button>
+      </div>
+      <div class="markbar" id="markBar"><button class="mark" id="markBtn">＋ My spot</button><button class="mark alt" id="crossBtn">✚ At cross</button></div>
     </section>
 
     <section class="view" id="places" hidden>
@@ -214,6 +229,14 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
           <h2>Trail</h2>
           <p id="trailInfo">No trail recorded.</p>
           <button class="btn ghost" id="clrTrail">Clear trail</button>
+        </div>
+        <div class="card">
+          <h2>Property line</h2>
+          <p id="lineInfo"></p>
+          <button class="btn" id="lineDraw">Draw property line</button>
+          <button class="btn ghost" id="lineTrail">Make it from my trail</button>
+          <button class="btn ghost" id="lineDel">Delete property line</button>
+          <div class="confirm" id="lineDelConfirm" hidden><span>Delete your property line? Your places stay.</span><div class="btnrow"><button class="btn danger" id="lineDelYes">Delete line</button><button class="btn ghost" id="lineDelNo">Keep</button></div></div>
         </div>
         <div class="card">
           <h2>Your own map photo</h2>
@@ -361,7 +384,7 @@ function startGPS() {
     fixListeners.forEach(f => f(pos));
     if (S.recording) addTrack(pos);
     if (follow && S.view) { const p2 = toXY(pos.lat, pos.lon); S.view.cx = p2.x; S.view.cy = p2.y; }
-    dirty(); throttledList(); updateNav();
+    dirty(); throttledList(); updateNav(); updateLinePill();
   }, err => {
     setGpsPill(err.code === 1 ? "Location blocked" : "Looking for GPS…", err.code === 1 ? "bad" : "warn");
     if (err.code === 1) { const h = $("mapHint"); h.hidden = false; h.innerHTML = "<b>Location is blocked</b><span>Turn it on in Settings → Privacy &amp; Security → Location Services → Safari Websites (or Ranch Map) → While Using.</span>"; }
@@ -452,6 +475,22 @@ function draw() {
   if (S.track.length > 1) {
     ctx.strokeStyle = colors["--track"]; ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.setLineDash([6, 5]);
     ctx.beginPath(); S.track.forEach((p, i) => { const q = toXY(p.lat, p.lon); i ? ctx.lineTo(sx(q.x), sy(q.y)) : ctx.moveTo(sx(q.x), sy(q.y)); }); ctx.stroke(); ctx.setLineDash([]);
+  }
+  // property line
+  const B = lineEdit ? lineEdit.pts : S.boundary;
+  if (B && B.length) {
+    const q = B.map(p => { const w = toXY(p.lat, p.lon); return [sx(w.x), sy(w.y)]; });
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    for (const [w, c] of [[7, "rgba(0,0,0,.45)"], [3.5, "#ff3b30"]]) {
+      ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); q.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      if (!lineEdit && q.length > 2) ctx.closePath(); ctx.stroke();
+    }
+    if (lineEdit) {
+      ctx.setLineDash([6, 6]); ctx.lineWidth = 2;
+      if (q.length > 2) { ctx.strokeStyle = "#ff3b30"; ctx.beginPath(); ctx.moveTo(...q[q.length - 1]); ctx.lineTo(...q[0]); ctx.stroke(); }
+      ctx.strokeStyle = INK; ctx.beginPath(); ctx.moveTo(...q[q.length - 1]); ctx.lineTo(W / 2, H / 2); ctx.stroke(); ctx.setLineDash([]);
+      q.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#ff3b30"; ctx.stroke(); });
+    }
   }
   // line to navigation target
   if (navTarget && pos) {
@@ -792,7 +831,7 @@ function updateTrailInfo() {
 $("clrTrail").onclick = () => { S.track = []; save(true); updateTrailInfo(); dirty(); toast("Trail cleared"); };
 $("wipeBtn").onclick = () => { $("wipeConfirm").hidden = false; };
 $("wipeNo").onclick = () => { $("wipeConfirm").hidden = true; };
-$("wipeYes").onclick = () => { S.points = []; S.track = []; S.recording = false; $("recBtn").setAttribute("aria-pressed", false); stopNav(); save(true); $("wipeConfirm").hidden = true; refreshAll(); toast("Everything deleted"); };
+$("wipeYes").onclick = () => { S.points = []; S.track = []; S.boundary = null; S.recording = false; $("recBtn").setAttribute("aria-pressed", false); stopNav(); save(true); $("wipeConfirm").hidden = true; refreshAll(); toast("Everything deleted"); };
 
 async function shareOrDownload(text, name, type) {
   const file = new File([text], name, { type });
@@ -800,12 +839,12 @@ async function shareOrDownload(text, name, type) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 const today = () => new Date().toISOString().slice(0, 10);
-$("expBtn").onclick = () => shareOrDownload(JSON.stringify({ app: "ranch-map", version: 1, exported: new Date().toISOString(), points: S.points, track: S.track }), `ranch-map-${today()}.json`, "application/json");
+$("expBtn").onclick = () => shareOrDownload(JSON.stringify({ app: "ranch-map", version: 1, exported: new Date().toISOString(), points: S.points, track: S.track, boundary: S.boundary || null }), `ranch-map-${today()}.json`, "application/json");
 $("gpxBtn").onclick = () => {
   const x = s => esc(s);
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Ranch Map" xmlns="http://www.topografix.com/GPX/1/1">\n` +
     S.points.map(p => `<wpt lat="${p.lat}" lon="${p.lon}"><name>${x(p.name)}</name><desc>${x(p.note || "")}</desc><type>${x((TYPES[p.type] || TYPES.other).label)}</type></wpt>`).join("\n") +
-    (S.track.length > 1 ? `\n<trk><name>Ranch trail</name><trkseg>${S.track.map(t => `<trkpt lat="${t.lat}" lon="${t.lon}">${t.t ? `<time>${new Date(t.t).toISOString()}</time>` : ""}</trkpt>`).join("")}</trkseg></trk>` : "") + `\n</gpx>`;
+    (S.track.length > 1 ? `\n<trk><name>Ranch trail</name><trkseg>${S.track.map(t => `<trkpt lat="${t.lat}" lon="${t.lon}">${t.t ? `<time>${new Date(t.t).toISOString()}</time>` : ""}</trkpt>`).join("")}</trkseg></trk>` : "") + (S.boundary && S.boundary.length > 2 ? `\n<trk><name>Property line</name><trkseg>${S.boundary.concat([S.boundary[0]]).map(t => `<trkpt lat="${t.lat}" lon="${t.lon}"></trkpt>`).join("")}</trkseg></trk>` : "") + `\n</gpx>`;
   shareOrDownload(gpx, `ranch-map-${today()}.gpx`, "application/gpx+xml");
 };
 $("impFile").onchange = async e => {
@@ -817,6 +856,7 @@ $("impFile").onchange = async e => {
       pts = [...doc.getElementsByTagName("wpt")].map(w => ({ id: uid(), type: guessType(w.getElementsByTagName("name")[0]?.textContent || ""), name: (w.getElementsByTagName("name")[0]?.textContent || "Waypoint").trim(), note: (w.getElementsByTagName("desc")[0]?.textContent || "").trim(), lat: +w.getAttribute("lat"), lon: +w.getAttribute("lon"), created: Date.now() }));
     } else {
       const j = JSON.parse(text); pts = Array.isArray(j.points) ? j.points : []; trk = Array.isArray(j.track) ? j.track : [];
+      if (Array.isArray(j.boundary) && j.boundary.length > 2 && !(S.boundary && S.boundary.length)) S.boundary = j.boundary.filter(t => isFinite(t.lat) && isFinite(t.lon)).map(t => ({ lat: +t.lat, lon: +t.lon }));
     }
     pts = pts.filter(p => p && isFinite(p.lat) && isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)
       .map(p => ({ id: String(p.id || uid()), type: TYPES[p.type] ? p.type : "other", name: String(p.name || "Place").slice(0, 60), note: String(p.note || "").slice(0, 300), lat: +p.lat, lon: +p.lon, acc: p.acc ? +p.acc : null, created: p.created || Date.now(), updated: p.updated || null }));
@@ -959,13 +999,96 @@ $("alNext").onclick = async () => {
 };
 $("alCancel").onclick = () => { $("align").hidden = true; al = null; renderPhotos(); };
 
+// ---------- property line ----------
+let lineEdit = null, wasInside = null;
+const polyXY = pts => pts.map(p => toXY(p.lat, p.lon));
+function insidePoly(pt, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j];
+  if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; }
+function segDist(p, a, b) { const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy; let t = L ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / L : 0;
+  t = Math.max(0, Math.min(1, t)); return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy); }
+function lineStatus() {
+  const B = S.boundary; if (!B || B.length < 3 || !pos || !S.anchor) return null;
+  const poly = polyXY(B), p = toXY(pos.lat, pos.lon); let d = Infinity;
+  for (let i = 0; i < poly.length; i++) d = Math.min(d, segDist(p, poly[i], poly[(i + 1) % poly.length]));
+  return { inside: insidePoly(p, poly), d };
+}
+function updateLinePill() {
+  const el = $("linePill"), st = lineStatus();
+  if (!st || lineEdit) { el.hidden = true; return; }
+  el.hidden = false; el.className = "linepill" + (st.inside ? "" : " out");
+  el.textContent = st.inside ? `Inside · ${fmtDist(st.d)} to your line` : `Outside your line · ${fmtDist(st.d)}`;
+  if (wasInside === true && !st.inside && pos.acc < 25) { toast("You just crossed your property line"); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+  wasInside = st.inside;
+}
+function fitPts(pts) {
+  if (!pts.length || !S.view) return; const xy = polyXY(pts), xs = xy.map(p => p.x), ys = xy.map(p => p.y);
+  S.view.cx = (Math.min(...xs) + Math.max(...xs)) / 2; S.view.cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  S.view.scale = Math.max(0.01, Math.min(3, Math.min((W - 60) / Math.max(Math.max(...xs) - Math.min(...xs), 50), (H - 260) / Math.max(Math.max(...ys) - Math.min(...ys), 50))));
+  setFollow(false); save(); dirty();
+}
+function updateLineInfo() {
+  const B = S.boundary;
+  if (!B || B.length < 3) { $("lineInfo").textContent = "No property line yet. Draw it on the map with the cross, or drive the fence with TRAIL on and make it from your trail."; $("lineDel").hidden = true; $("lineDraw").textContent = "Draw property line"; return; }
+  const poly = polyXY(B); let a = 0, per = 0;
+  for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p.x * q.y - q.x * p.y; per += Math.hypot(q.x - p.x, q.y - p.y); }
+  a = Math.abs(a) / 2;
+  $("lineInfo").textContent = `${B.length} corners · about ${Math.round(a / 4046.86).toLocaleString()} acres · ${fmtDist(per)} around.`;
+  $("lineDel").hidden = false; $("lineDraw").textContent = "Redraw property line";
+}
+function updateEditInfo() {
+  const n = lineEdit.pts.length;
+  $("editInfo").textContent = n === 0 ? "Drag the map so the cross is on a corner of your land, then tap Corner at cross. Go around in order."
+    : `${n} corner${n === 1 ? "" : "s"}. Move the cross to the next corner and tap Corner at cross.` + (n >= 3 ? " Tap Done when you've gone all the way around." : "");
+  $("lnDone").disabled = n < 3; $("lnUndo").disabled = !n;
+}
+function startLineEdit(pts) {
+  if (!S.anchor || !S.view) { toast("Waiting for GPS."); return false; }
+  lineEdit = { pts: pts || [] }; showTab("map");
+  $("editTop").hidden = false; $("editBtns").hidden = false; $("markBar").hidden = true; $("mapHint").dataset.sticky = "0";
+  setFollow(false); if (lineEdit.pts.length) fitPts(lineEdit.pts); else if (S.boundary) fitPts(S.boundary);
+  updateEditInfo(); updateLinePill(); dirty(); return true;
+}
+function endLineEdit(keep) {
+  if (keep) { if (lineEdit.pts.length < 3) { toast("A property line needs at least 3 corners."); return; } S.boundary = lineEdit.pts; save(true); toast("Property line saved"); }
+  lineEdit = null; $("editTop").hidden = true; $("editBtns").hidden = true; $("markBar").hidden = false;
+  wasInside = null; updateLinePill(); updateLineInfo(); dirty();
+}
+$("lnCross").onclick = () => { const ll = toLL(S.view.cx, S.view.cy); lineEdit.pts.push({ lat: ll.lat, lon: ll.lon }); updateEditInfo(); dirty(); };
+$("lnHere").onclick = async () => {
+  if (!pos) { toast("No GPS yet."); return; }
+  $("lnHere").disabled = true; toast("Holding still for a good GPS fix…");
+  const r = await averageFix(3000); $("lnHere").disabled = false; if (!lineEdit) return;
+  if (!r) { toast("Couldn't get GPS."); return; }
+  lineEdit.pts.push({ lat: r.lat, lon: r.lon }); updateEditInfo(); dirty();
+};
+$("lnUndo").onclick = () => { lineEdit.pts.pop(); updateEditInfo(); dirty(); };
+$("lnDone").onclick = () => endLineEdit(true);
+$("lnCancel").onclick = () => endLineEdit(false);
+$("lineDraw").onclick = () => startLineEdit([]);
+function simplify(pts, tol) {
+  if (pts.length < 3) return pts; let maxD = 0, idx = 0; const a = pts[0], b = pts[pts.length - 1];
+  for (let i = 1; i < pts.length - 1; i++) { const d = segDist(pts[i], a, b); if (d > maxD) { maxD = d; idx = i; } }
+  if (maxD <= tol) return [a, b];
+  return simplify(pts.slice(0, idx + 1), tol).slice(0, -1).concat(simplify(pts.slice(idx), tol));
+}
+$("lineTrail").onclick = () => {
+  if (S.track.length < 10 || !S.anchor) { toast("Record a trail along your fence first: tap TRAIL on the map, then drive or walk the fence."); return; }
+  let xy = simplify(S.track.map(t => toXY(t.lat, t.lon)), 8);
+  if (xy.length > 3 && Math.hypot(xy[0].x - xy[xy.length - 1].x, xy[0].y - xy[xy.length - 1].y) < 40) xy = xy.slice(0, -1);
+  if (xy.length < 3) { toast("That trail is too short to make a property line."); return; }
+  if (startLineEdit(xy.map(p => toLL(p.x, p.y)))) toast("Check the red line, then tap Done");
+};
+$("lineDel").onclick = () => { $("lineDelConfirm").hidden = false; };
+$("lineDelNo").onclick = () => { $("lineDelConfirm").hidden = true; };
+$("lineDelYes").onclick = () => { S.boundary = null; save(true); $("lineDelConfirm").hidden = true; updateLineInfo(); updateLinePill(); dirty(); toast("Property line deleted"); };
+
 // ---------- tabs ----------
 function showTab(v) {
   ["map", "places", "more"].forEach(k => $(k).hidden = k !== v);
   document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.view === v));
   if (v === "map") requestAnimationFrame(resize);
   if (v === "places") { renderFilters(); renderList(); }
-  if (v === "more") { updateTrailInfo(); satEstimate(); satStored(); }
+  if (v === "more") { updateTrailInfo(); updateLineInfo(); satEstimate(); satStored(); }
 }
 document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => showTab(b.dataset.view));
 function refreshAll() { renderFilters(); renderList(); updateTrailInfo(); dirty(); }
@@ -975,7 +1098,7 @@ readColors();
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => { readColors(); dirty(); });
 window.addEventListener("resize", resize);
 setUnits(S.units); setNight(S.night); setSat(S.sat); $("recBtn").setAttribute("aria-pressed", S.recording);
-resize(); startGPS(); refreshAll(); loadPhotos();
+resize(); startGPS(); refreshAll(); loadPhotos(); updateLineInfo();
 if (S.anchor && S.points.length) { follow = false; $("followBtn").setAttribute("aria-pressed", false); }
 document.addEventListener("visibilitychange", async () => { if (!document.hidden && navTarget && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {} } });
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
