@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ranch Map">
+<meta name="theme-color" content="#2f4a22">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Ranch Map</title>
+<style>
+/* Full-screen field app: header with GPS status, map/list/settings views, bottom tabs. Works with no signal. */
+:root {
+  --bg: #eef0e6; --panel: #ffffff; --ink: #1c2118; --muted: #5f6657; --line: #d3d7c8;
+  --accent: #3f6b2a; --accent-ink: #ffffff; --accent-soft: #dfe9d4;
+  --map-bg: #e9e5d2; --grid: rgba(70, 80, 45, .13); --grid-strong: rgba(70, 80, 45, .28);
+  --track: #c2571a; --you: #1f6fd1; --label-halo: rgba(255,255,255,.9);
+  --good: #2f7d3a; --warn: #9a6400; --bad: #b3362b; --bad-soft: #f6dfdc;
+  --shadow: 0 2px 10px rgba(30,35,20,.18);
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #121510; --panel: #1b2017; --ink: #e9ebe2; --muted: #a0a795; --line: #33392c;
+  --accent: #8cc265; --accent-ink: #10150c; --accent-soft: #263321;
+  --map-bg: #181c14; --grid: rgba(200, 215, 170, .08); --grid-strong: rgba(200, 215, 170, .18);
+  --track: #f0884a; --you: #5aa2ff; --label-halo: rgba(10,12,8,.85);
+  --good: #6fd07e; --warn: #e5b14a; --bad: #f08a7f; --bad-soft: #3d201d;
+  --shadow: 0 2px 12px rgba(0,0,0,.5);
+  color-scheme: dark; } }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font); overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+body.night { filter: brightness(.6) sepia(1) hue-rotate(-50deg) saturate(5); }
+button { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app { height: 100%; display: grid; grid-template-rows: auto 1fr auto; }
+
+header { display: flex; align-items: center; gap: 10px; background: var(--panel); border-bottom: 1px solid var(--line);
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) max(14px, env(safe-area-inset-right, 0px)) 8px max(14px, env(safe-area-inset-left, 0px)); }
+header h1 { font-size: 18px; margin: 0; flex: 1; letter-spacing: -.01em; }
+.pill { font: 600 12px var(--font); padding: 4px 10px; border-radius: 99px; border: 1px solid currentColor; white-space: nowrap; }
+.pill.good { color: var(--good); } .pill.warn { color: var(--warn); } .pill.bad { color: var(--bad); }
+.iconbtn { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; min-width: 40px; height: 40px; padding: 0 10px; cursor: pointer; font-weight: 600; font-size: 13px; }
+.iconbtn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+main { position: relative; overflow: hidden; }
+.view { position: absolute; inset: 0; }
+.view[hidden] { display: none !important; }
+#map { touch-action: none; }
+#cv { width: 100%; height: 100%; display: block; touch-action: none; }
+.fab-col { position: absolute; right: max(12px, env(safe-area-inset-right, 0px)); top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.fab { width: 46px; height: 46px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); cursor: pointer; font-weight: 700; font-size: 18px; display: grid; place-items: center; }
+.fab small { font-size: 10px; font-weight: 700; letter-spacing: .03em; }
+.fab[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.fab.rec[aria-pressed="true"] { background: var(--track); border-color: var(--track); color: #fff; }
+.mark { position: absolute; left: 50%; transform: translateX(-50%); bottom: 16px; border: 0; background: var(--accent); color: var(--accent-ink);
+  font-weight: 700; font-size: 17px; padding: 14px 26px; border-radius: 99px; box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; }
+.maphint { position: absolute; left: max(12px, env(safe-area-inset-left, 0px)); right: 70px; top: 12px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+.maphint b { font-size: 15px; }
+
+.scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; height: 100%; padding: 14px max(14px, env(safe-area-inset-right, 0px)) 24px max(14px, env(safe-area-inset-left, 0px)); }
+.list { display: flex; flex-direction: column; gap: 8px; max-width: 640px; margin: 0 auto; }
+.row { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; padding: 10px 12px; cursor: pointer; text-align: left; width: 100%; }
+.badge { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; }
+.row .nm { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .sub { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .dist { text-align: right; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 8px; }
+.row .dist b { display: block; font-size: 16px; }
+.row .dist span { font-size: 12px; color: var(--muted); }
+.arrow { width: 26px; height: 26px; color: var(--accent); flex: none; }
+.filters { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; max-width: 640px; margin: 0 auto 10px; }
+.chip { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 6px 12px; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.empty { text-align: center; color: var(--muted); padding: 40px 16px; max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.empty b { color: var(--ink); font-size: 17px; }
+
+.settings { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0; }
+.card p { margin: 0; font-size: 14px; color: var(--muted); }
+.btn { border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); border-radius: 10px; padding: 12px 14px; font-weight: 700; cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+.btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn[disabled] { opacity: .5; cursor: default; }
+.btnrow { display: flex; gap: 8px; flex-wrap: wrap; }
+.btnrow > * { flex: 1 1 140px; }
+.seg { display: flex; gap: 6px; }
+.seg button { flex: 1; }
+
+nav.tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--panel); border-top: 1px solid var(--line);
+  padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
+nav.tabs button { border: 0; background: none; padding: 8px 4px; font-weight: 600; font-size: 13px; color: var(--muted); cursor: pointer; border-radius: 10px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+nav.tabs button svg { width: 22px; height: 22px; }
+nav.tabs button[aria-selected="true"] { color: var(--accent); background: var(--accent-soft); }
+
+/* bottom sheet */
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--panel); border-radius: 18px 18px 0 0; max-height: 88%; overflow-y: auto;
+  padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); box-shadow: var(--shadow);
+  display: flex; flex-direction: column; gap: 14px; -webkit-user-select: text; user-select: text; }
+.sheet .inner { max-width: 600px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.sheet h3 { margin: 0; font-size: 20px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.field input, .field textarea { font: 16px var(--font); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
+.field textarea { min-height: 70px; resize: vertical; }
+.types { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.types button { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; }
+.types button span { font-size: 22px; line-height: 1; }
+.types button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.coords { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.coords input { font-family: var(--mono); font-size: 14px; }
+.fixnote { font-size: 13px; color: var(--muted); }
+.detail-top { display: flex; gap: 12px; align-items: center; }
+.detail-top .badge { width: 52px; height: 52px; font-size: 26px; }
+.big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.confirm { background: var(--bad-soft); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+
+/* navigate */
+#nav { background: var(--bg); z-index: 15; position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center;
+  padding: calc(env(safe-area-inset-top, 0px) + 16px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 20px) max(16px, env(safe-area-inset-left, 0px)); }
+#nav .to { font-size: 15px; color: var(--muted); }
+#nav .to b { display: block; font-size: 24px; color: var(--ink); }
+#navArrow { width: min(70vw, 300px); height: min(70vw, 300px); color: var(--accent); transition: transform .25s ease-out; }
+#navDist { font-size: 56px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+#navDir { color: var(--muted); font-size: 16px; }
+#navHint { font-size: 13px; color: var(--muted); max-width: 340px; }
+.there { color: var(--good) !important; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); z-index: 30; background: var(--ink); color: var(--bg);
+  padding: 10px 16px; border-radius: 10px; font-size: 14px; font-weight: 600; box-shadow: var(--shadow); max-width: 90%; text-align: center; }
+@media (prefers-reduced-motion: reduce) { #navArrow { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Ranch Map</h1>
+    <span class="pill bad" id="gps">GPS off</span>
+    <button class="iconbtn" id="nightBtn" aria-pressed="false" title="Red night mode">Night</button>
+  </header>
+
+  <main>
+    <section class="view" id="map">
+      <canvas id="cv" aria-label="Map of your saved places"></canvas>
+      <div class="maphint" id="mapHint">
+        <b>Waiting for GPS</b>
+        <span>Allow location when your phone asks. Then walk to a spot, like the house, and tap Mark spot. You can also press and hold the map to drop a pin.</span>
+      </div>
+      <div class="fab-col">
+        <button class="fab" id="followBtn" aria-pressed="true" title="Center on me" aria-label="Center on me">◎</button>
+        <button class="fab" id="zinBtn" aria-label="Zoom in">+</button>
+        <button class="fab" id="zoutBtn" aria-label="Zoom out">−</button>
+        <button class="fab" id="fitBtn" aria-label="Show all places"><small>ALL</small></button>
+        <button class="fab rec" id="recBtn" aria-pressed="false" aria-label="Record my trail"><small>TRAIL</small></button>
+      </div>
+      <button class="mark" id="markBtn">＋ Mark spot</button>
+    </section>
+
+    <section class="view" id="places" hidden>
+      <div class="scroll">
+        <div class="filters" id="filters" role="group" aria-label="Filter by kind"></div>
+        <div class="list" id="list"></div>
+      </div>
+    </section>
+
+    <section class="view" id="more" hidden>
+      <div class="scroll"><div class="settings">
+        <div class="card">
+          <h2>Units</h2>
+          <div class="seg">
+            <button class="btn ghost" id="uImp" aria-pressed="true">Yards &amp; miles</button>
+            <button class="btn ghost" id="uMet" aria-pressed="false">Meters &amp; km</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Back up &amp; share</h2>
+          <p>Your places live only on this phone. Save a backup file now and then. Send it to family so they can load the same places on their phone.</p>
+          <div class="btnrow">
+            <button class="btn" id="expBtn">Save backup</button>
+            <label class="btn ghost" for="impFile" style="text-align:center">Load backup</label>
+          </div>
+          <input type="file" id="impFile" accept=".json,application/json,.gpx" hidden>
+          <button class="btn ghost" id="gpxBtn">Export GPX (for onX, Garmin, Google Earth)</button>
+          <p id="counts"></p>
+        </div>
+        <div class="card">
+          <h2>Trail</h2>
+          <p id="trailInfo">No trail recorded.</p>
+          <button class="btn ghost" id="clrTrail">Clear trail</button>
+        </div>
+        <div class="card">
+          <h2>Using it with no signal</h2>
+          <p>GPS works without cell service. Open this app once with internet, then add it to your home screen: in Safari tap Share, then Add to Home Screen. After that it opens anywhere on the ranch.</p>
+          <p>The map shows your places and trail on a grid, not a satellite photo. Satellite pictures need internet.</p>
+        </div>
+        <div class="card">
+          <h2>Start over</h2>
+          <button class="btn ghost" id="wipeBtn">Delete all places and trail</button>
+          <div class="confirm" id="wipeConfirm" hidden>
+            <span>Delete every place and the trail from this phone? Save a backup first if you might want them.</span>
+            <div class="btnrow"><button class="btn danger" id="wipeYes">Delete everything</button><button class="btn ghost" id="wipeNo">Keep</button></div>
+          </div>
+        </div>
+      </div></div>
+    </section>
+  </main>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tMap" aria-selected="true" data-view="map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>Map</button>
+    <button role="tab" id="tPlaces" aria-selected="false" data-view="places"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21s-6-5.5-6-10a6 6 0 1112 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg>Places</button>
+    <button role="tab" id="tMore" aria-selected="false" data-view="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Settings</button>
+  </nav>
+</div>
+
+<div id="nav" hidden>
+  <div class="to">Going to<b id="navName">—</b></div>
+  <svg id="navArrow" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="2"/><path d="M50 8 L74 72 L50 60 L26 72 Z" fill="currentColor"/></svg>
+  <div><div id="navDist">—</div><div id="navDir"></div></div>
+  <p id="navHint"></p>
+  <div class="btnrow" style="width:100%;max-width:420px">
+    <button class="btn ghost" id="compassBtn">Turn on compass</button>
+    <button class="btn" id="navStop">Stop</button>
+  </div>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true"><div class="inner" id="sheetBody"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+"use strict";
+// ---------- kinds of places ----------
+const TYPES = {
+  house:   {label:"House",        e:"🏠", c:"#d9a520"},
+  feeder:  {label:"Deer feeder",  e:"🦌", c:"#8a5a2b"},
+  stand:   {label:"Stand / blind",e:"🪜", c:"#6b4f9e"},
+  pond:    {label:"Pond",         e:"💧", c:"#2a78c4"},
+  trough:  {label:"Water trough", e:"🚰", c:"#2aa3b0"},
+  gate:    {label:"Gate",         e:"🚧", c:"#d0602a"},
+  barn:    {label:"Barn / shed",  e:"🛖", c:"#9c3d30"},
+  camera:  {label:"Trail camera", e:"📷", c:"#4a5560"},
+  parking: {label:"Truck / road", e:"🛻", c:"#3f6b2a"},
+  hazard:  {label:"Hazard",       e:"⚠️", c:"#c42b2b"},
+  other:   {label:"Other",        e:"📍", c:"#7a7f70"},
+};
+
+// ---------- state ----------
+const KEY = "ranchmap.v1";
+const S = { points: [], track: [], recording: false, units: "imperial", night: false, anchor: null, view: null };
+try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s) Object.assign(S, s); } catch (e) {}
+let saveTimer = null;
+function save(now) {
+  clearTimeout(saveTimer);
+  const go = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Couldn't save. Phone storage may be full."); } };
+  now ? go() : (saveTimer = setTimeout(go, 400));
+}
+let pos = null;            // latest GPS fix
+let compass = null, compassAt = 0;
+let follow = true, navTarget = null, filter = "all";
+const fixListeners = new Set();
+const $ = id => document.getElementById(id);
+
+// ---------- geo math ----------
+const R = 6371000, MLAT = 111320, rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+function dist(a, b) { const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat/2)**2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon/2)**2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); }
+function bearing(a, b) { const y = Math.sin(rad(b.lon - a.lon)) * Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lon - a.lon));
+  return (deg(Math.atan2(y, x)) + 360) % 360; }
+const DIRS = ["N","NE","E","SE","S","SW","W","NW"], DIRW = ["north","northeast","east","southeast","south","southwest","west","northwest"];
+const dirName = b => DIRS[Math.round(b / 45) % 8];
+function fmtDist(m) {
+  if (S.units === "metric") return m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(m < 10000 ? 2 : 1) + " km";
+  const yd = m * 1.09361; return yd < 1000 ? Math.round(yd) + " yd" : (m / 1609.344).toFixed(2) + " mi";
+}
+const fmtAcc = m => S.units === "metric" ? "±" + Math.round(m) + " m" : "±" + Math.round(m * 1.09361) + " yd";
+function heading() {
+  if (compass != null && Date.now() - compassAt < 3000) return compass;
+  if (pos && pos.course != null && pos.speed > 0.8) return pos.course;
+  return null;
+}
+function toXY(lat, lon) { const A = S.anchor; return { x: (lon - A.lon) * MLAT * Math.cos(rad(A.lat)), y: (lat - A.lat) * MLAT }; }
+function toLL(x, y) { const A = S.anchor; return { lat: A.lat + y / MLAT, lon: A.lon + x / (MLAT * Math.cos(rad(A.lat))) }; }
+function setAnchor(lat, lon) { if (!S.anchor) { S.anchor = { lat, lon }; S.view = { cx: 0, cy: 0, scale: 0.6 }; save(); } }
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+
+// ---------- toast ----------
+let toastT;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600); }
+
+// ---------- GPS ----------
+function startGPS() {
+  if (!("geolocation" in navigator)) { setGpsPill("No GPS on this device", "bad"); return; }
+  navigator.geolocation.watchPosition(p => {
+    const c = p.coords;
+    pos = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, course: (c.heading != null && !isNaN(c.heading)) ? c.heading : null, speed: c.speed || 0, t: p.timestamp };
+    setAnchor(pos.lat, pos.lon);
+    setGpsPill("GPS " + fmtAcc(pos.acc), pos.acc <= 10 ? "good" : pos.acc <= 30 ? "warn" : "bad");
+    fixListeners.forEach(f => f(pos));
+    if (S.recording) addTrack(pos);
+    if (follow && S.view) { const p2 = toXY(pos.lat, pos.lon); S.view.cx = p2.x; S.view.cy = p2.y; }
+    dirty(); throttledList(); updateNav();
+  }, err => {
+    setGpsPill(err.code === 1 ? "Location blocked" : "Looking for GPS…", err.code === 1 ? "bad" : "warn");
+    if (err.code === 1) { const h = $("mapHint"); h.hidden = false; h.innerHTML = "<b>Location is blocked</b><span>Turn it on in Settings → Privacy &amp; Security → Location Services → Safari Websites (or Ranch Map) → While Using.</span>"; }
+  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
+}
+function setGpsPill(t, cls) { const g = $("gps"); g.textContent = t; g.className = "pill " + cls; }
+function addTrack(p) {
+  if (p.acc > 30) return;
+  const last = S.track[S.track.length - 1];
+  if (last && dist(last, p) < Math.max(4, p.acc * 0.5)) return;
+  S.track.push({ lat: +p.lat.toFixed(7), lon: +p.lon.toFixed(7), t: p.t });
+  if (S.track.length > 30000) S.track.splice(0, S.track.length - 30000);
+  save();
+}
+// Average several fixes for a steadier spot
+function averageFix(ms, onProgress) {
+  return new Promise(resolve => {
+    const samples = []; if (pos && Date.now() - pos.t < 3000) samples.push(pos);
+    const f = p => { samples.push(p); onProgress && onProgress(Math.min(...samples.map(s => s.acc))); };
+    fixListeners.add(f);
+    setTimeout(() => {
+      fixListeners.delete(f);
+      if (!samples.length) return resolve(null);
+      const bestAcc = Math.min(...samples.map(s => s.acc));
+      const good = samples.filter(s => s.acc <= bestAcc * 1.5);
+      let w = 0, lat = 0, lon = 0;
+      good.forEach(s => { const k = 1 / (s.acc * s.acc); w += k; lat += s.lat * k; lon += s.lon * k; });
+      resolve({ lat: lat / w, lon: lon / w, acc: bestAcc });
+    }, ms);
+  });
+}
+
+// ---------- compass ----------
+let compassOn = false;
+function onOrient(e) {
+  let h = null;
+  if (typeof e.webkitCompassHeading === "number" && !isNaN(e.webkitCompassHeading)) h = e.webkitCompassHeading;
+  else if (e.absolute && e.alpha != null) h = (360 - e.alpha) % 360;
+  if (h == null) return;
+  const so = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  compass = (h + so + 360) % 360; compassAt = Date.now(); dirty(); updateNav(); throttledList();
+}
+async function startCompass() {
+  try {
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r !== "granted") { toast("Compass not allowed. The arrow will use your walking direction."); return; }
+    }
+    if (!compassOn) { window.addEventListener("deviceorientationabsolute", onOrient); window.addEventListener("deviceorientation", onOrient); compassOn = true; }
+    $("compassBtn").hidden = true;
+    setTimeout(() => { if (compass == null) { $("compassBtn").hidden = false; toast("No compass reading yet. Hold the phone flat."); } }, 2500);
+  } catch (e) { toast("This phone didn't allow the compass."); }
+}
+
+// ---------- map drawing ----------
+const cv = $("cv"), ctx = cv.getContext("2d");
+let W = 0, H = 0, needDraw = false;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let colors = {};
+function readColors() { ["--map-bg","--grid","--grid-strong","--track","--you","--ink","--muted","--label-halo","--accent"].forEach(k => colors[k] = css(k)); }
+function resize() {
+  const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 3);
+  W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); dirty();
+}
+function dirty() { if (!needDraw) { needDraw = true; requestAnimationFrame(draw); } }
+const sx = x => (x - S.view.cx) * S.view.scale + W / 2;
+const sy = y => H / 2 - (y - S.view.cy) * S.view.scale;
+function niceStep(target) { const p = Math.pow(10, Math.floor(Math.log10(target))); for (const m of [1, 2, 5, 10]) if (m * p >= target) return m * p; return 10 * p; }
+
+function draw() {
+  needDraw = false;
+  if (!W) return;
+  ctx.fillStyle = colors["--map-bg"]; ctx.fillRect(0, 0, W, H);
+  $("mapHint").hidden = !!(S.anchor && (S.points.length || pos)) && $("mapHint").dataset.sticky !== "1";
+  if (!S.anchor || !S.view) return;
+  const v = S.view;
+  // grid
+  const step = niceStep(110 / v.scale);
+  const x0 = v.cx - W / 2 / v.scale, x1 = v.cx + W / 2 / v.scale, y0 = v.cy - H / 2 / v.scale, y1 = v.cy + H / 2 / v.scale;
+  ctx.lineWidth = 1;
+  for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) { ctx.strokeStyle = Math.round(x / step) % 5 === 0 ? colors["--grid-strong"] : colors["--grid"]; ctx.beginPath(); ctx.moveTo(Math.round(sx(x)) + .5, 0); ctx.lineTo(Math.round(sx(x)) + .5, H); ctx.stroke(); }
+  for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) { ctx.strokeStyle = Math.round(y / step) % 5 === 0 ? colors["--grid-strong"] : colors["--grid"]; ctx.beginPath(); ctx.moveTo(0, Math.round(sy(y)) + .5); ctx.lineTo(W, Math.round(sy(y)) + .5); ctx.stroke(); }
+  // trail
+  if (S.track.length > 1) {
+    ctx.strokeStyle = colors["--track"]; ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.setLineDash([6, 5]);
+    ctx.beginPath(); S.track.forEach((p, i) => { const q = toXY(p.lat, p.lon); i ? ctx.lineTo(sx(q.x), sy(q.y)) : ctx.moveTo(sx(q.x), sy(q.y)); }); ctx.stroke(); ctx.setLineDash([]);
+  }
+  // line to navigation target
+  if (navTarget && pos) {
+    const t = S.points.find(p => p.id === navTarget); if (t) { const a = toXY(pos.lat, pos.lon), b = toXY(t.lat, t.lon);
+      ctx.strokeStyle = colors["--accent"]; ctx.lineWidth = 2; ctx.setLineDash([2, 6]); ctx.beginPath(); ctx.moveTo(sx(a.x), sy(a.y)); ctx.lineTo(sx(b.x), sy(b.y)); ctx.stroke(); ctx.setLineDash([]); }
+  }
+  // places
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const showLabels = S.points.length < 60 || v.scale > 0.4;
+  for (const p of S.points) {
+    const q = toXY(p.lat, p.lon), X = sx(q.x), Y = sy(q.y);
+    if (X < -40 || X > W + 40 || Y < -40 || Y > H + 60) continue;
+    const t = TYPES[p.type] || TYPES.other;
+    ctx.beginPath(); ctx.arc(X, Y, 15, 0, Math.PI * 2); ctx.fillStyle = t.c; ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+    ctx.font = "16px -apple-system, 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif"; ctx.fillText(t.e, X, Y + 1);
+    if (showLabels) {
+      ctx.font = "600 13px -apple-system, system-ui, sans-serif";
+      ctx.lineWidth = 4; ctx.strokeStyle = colors["--label-halo"]; ctx.strokeText(p.name, X, Y + 27);
+      ctx.fillStyle = colors["--ink"]; ctx.fillText(p.name, X, Y + 27);
+    }
+  }
+  // you
+  if (pos) {
+    const q = toXY(pos.lat, pos.lon), X = sx(q.x), Y = sy(q.y), r = pos.acc * v.scale;
+    if (r > 10) { ctx.beginPath(); ctx.arc(X, Y, r, 0, Math.PI * 2); ctx.fillStyle = colors["--you"] + "22"; ctx.fill(); ctx.strokeStyle = colors["--you"] + "66"; ctx.lineWidth = 1; ctx.stroke(); }
+    const h = heading();
+    if (h != null) { ctx.save(); ctx.translate(X, Y); ctx.rotate(rad(h)); ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 40, -Math.PI / 2 - .45, -Math.PI / 2 + .45); ctx.closePath();
+      const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 40); g.addColorStop(0, colors["--you"] + "aa"); g.addColorStop(1, colors["--you"] + "00"); ctx.fillStyle = g; ctx.fill(); ctx.restore(); }
+    ctx.beginPath(); ctx.arc(X, Y, 9, 0, Math.PI * 2); ctx.fillStyle = colors["--you"]; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+  }
+  // north arrow
+  ctx.save(); ctx.translate(26, 30); ctx.fillStyle = colors["--ink"]; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(7, 6); ctx.lineTo(0, 2); ctx.lineTo(-7, 6); ctx.closePath(); ctx.fill();
+  ctx.font = "700 11px system-ui, sans-serif"; ctx.fillText("N", 0, 16); ctx.restore();
+  // scale bar
+  const metric = S.units === "metric", unitM = metric ? 1 : 0.9144;
+  let len = niceStep(100 / v.scale / unitM), label;
+  if (!metric && len * unitM >= 1609.344 / 2) { const mi = niceStep(100 / v.scale / 1609.344); len = mi * 1609.344 / unitM; label = mi + " mi"; }
+  else if (metric && len >= 1000) label = (len / 1000) + " km"; else label = len + (metric ? " m" : " yd");
+  const px = len * unitM * v.scale, bx = 14, by = H - 88;
+  ctx.strokeStyle = colors["--ink"]; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx, by - 6); ctx.lineTo(bx, by); ctx.lineTo(bx + px, by); ctx.lineTo(bx + px, by - 6); ctx.stroke();
+  ctx.textAlign = "left"; ctx.font = "600 12px system-ui, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = colors["--label-halo"]; ctx.strokeText(label, bx + 4, by - 12); ctx.fillStyle = colors["--ink"]; ctx.fillText(label, bx + 4, by - 12);
+}
+
+// ---------- map touch ----------
+const ptrs = new Map(); let drag = null, pinch = null, lpTimer = null;
+const local = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+function setFollow(on) { follow = on; $("followBtn").setAttribute("aria-pressed", on); if (on && pos && S.view) { const q = toXY(pos.lat, pos.lon); S.view.cx = q.x; S.view.cy = q.y; dirty(); } }
+function zoomAt(px, py, ns) {
+  const v = S.view; if (!v) return; ns = Math.max(0.01, Math.min(30, ns));
+  const wx = v.cx + (px - W / 2) / v.scale, wy = v.cy - (py - H / 2) / v.scale;
+  v.scale = ns; v.cx = wx - (px - W / 2) / ns; v.cy = wy + (py - H / 2) / ns; save(); dirty();
+}
+cv.addEventListener("pointerdown", e => {
+  if (!S.view) return;
+  cv.setPointerCapture(e.pointerId); const p = local(e); ptrs.set(e.pointerId, p);
+  if (ptrs.size === 1) {
+    drag = { start: p, last: p, moved: false, long: false };
+    clearTimeout(lpTimer); lpTimer = setTimeout(() => { if (drag && !drag.moved) { drag.long = true; longPress(drag.start); } }, 600);
+  } else if (ptrs.size === 2) {
+    clearTimeout(lpTimer); drag = null; const [a, b] = [...ptrs.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), scale: S.view.scale, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  }
+});
+cv.addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId) || !S.view) return; const p = local(e); ptrs.set(e.pointerId, p);
+  if (pinch && ptrs.size >= 2) {
+    const [a, b] = [...ptrs.values()], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, d = Math.hypot(a.x - b.x, a.y - b.y);
+    S.view.cx -= (mid.x - pinch.mid.x) / S.view.scale; S.view.cy += (mid.y - pinch.mid.y) / S.view.scale; pinch.mid = mid;
+    if (follow) setFollow(false);
+    zoomAt(mid.x, mid.y, pinch.scale * d / pinch.d);
+  } else if (drag) {
+    if (!drag.moved && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > 8) { drag.moved = true; clearTimeout(lpTimer); }
+    if (drag.moved) { S.view.cx -= (p.x - drag.last.x) / S.view.scale; S.view.cy += (p.y - drag.last.y) / S.view.scale; drag.last = p; if (follow) setFollow(false); save(); dirty(); }
+  }
+});
+function endPtr(e) {
+  if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); clearTimeout(lpTimer);
+  if (drag && !drag.moved && !drag.long && e.type === "pointerup") tapAt(drag.start);
+  if (ptrs.size < 2) pinch = null;
+  if (ptrs.size === 1) { const p = [...ptrs.values()][0]; drag = { start: p, last: p, moved: true }; } else if (!ptrs.size) drag = null;
+}
+cv.addEventListener("pointerup", endPtr); cv.addEventListener("pointercancel", endPtr);
+cv.addEventListener("wheel", e => { e.preventDefault(); const p = local(e); zoomAt(p.x, p.y, S.view.scale * Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+cv.addEventListener("contextmenu", e => e.preventDefault());
+function hit(p) {
+  let best = null, bd = 26;
+  for (const pt of S.points) { const q = toXY(pt.lat, pt.lon), d = Math.hypot(sx(q.x) - p.x, sy(q.y) - p.y); if (d < bd) { bd = d; best = pt; } }
+  return best;
+}
+function tapAt(p) { const pt = hit(p); if (pt) openDetails(pt); }
+function longPress(p) {
+  if (navigator.vibrate) navigator.vibrate(20);
+  const ll = toLL(S.view.cx + (p.x - W / 2) / S.view.scale, S.view.cy - (p.y - H / 2) / S.view.scale);
+  openEditor(null, { lat: ll.lat, lon: ll.lon, how: "pin" });
+}
+$("followBtn").onclick = () => { if (!pos) { toast("Waiting for GPS."); return; } setFollow(true); };
+$("zinBtn").onclick = () => S.view && zoomAt(W / 2, H / 2, S.view.scale * 1.6);
+$("zoutBtn").onclick = () => S.view && zoomAt(W / 2, H / 2, S.view.scale / 1.6);
+$("fitBtn").onclick = fitAll;
+function fitAll() {
+  const pts = S.points.map(p => toXY(p.lat, p.lon)); if (pos) pts.push(toXY(pos.lat, pos.lon));
+  if (!pts.length || !S.view) { toast("No places yet."); return; }
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y), minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  S.view.cx = (minX + maxX) / 2; S.view.cy = (minY + maxY) / 2;
+  S.view.scale = Math.max(0.01, Math.min(3, Math.min((W - 170) / Math.max(maxX - minX, 50), (H - 240) / Math.max(maxY - minY, 50))));
+  setFollow(false); save(); dirty();
+}
+$("recBtn").onclick = () => { S.recording = !S.recording; $("recBtn").setAttribute("aria-pressed", S.recording); save(true); toast(S.recording ? "Recording your trail" : "Trail stopped"); updateTrailInfo(); };
+$("markBtn").onclick = () => { if (!pos) { toast("Waiting for GPS. Step outside or wait a moment."); return; } openEditor(null, { how: "gps" }); };
+
+// ---------- places list ----------
+let listT = 0;
+function throttledList() { const n = Date.now(); if (n - listT > 1000 && !$("places").hidden) { listT = n; renderList(); } }
+const arrowSvg = a => `<svg class="arrow" viewBox="0 0 24 24" style="transform:rotate(${a}deg)" aria-hidden="true"><path d="M12 2l6 18-6-4-6 4z" fill="currentColor"/></svg>`;
+function renderFilters() {
+  const used = [...new Set(S.points.map(p => p.type))];
+  const el = $("filters"); el.innerHTML = "";
+  if (used.length < 2) { el.hidden = true; return; } el.hidden = false;
+  [["all", "All"], ...used.map(k => [k, (TYPES[k] || TYPES.other).e + " " + (TYPES[k] || TYPES.other).label])].forEach(([k, l]) => {
+    const b = document.createElement("button"); b.className = "chip"; b.textContent = l; b.setAttribute("aria-pressed", filter === k);
+    b.onclick = () => { filter = k; renderFilters(); renderList(); }; el.append(b);
+  });
+}
+function renderList() {
+  const el = $("list");
+  if (!S.points.length) { el.innerHTML = `<div class="empty"><b>No places yet</b><span>Stand at the deer feeder, gate or pond and tap Mark spot on the map. Or press and hold the map to drop a pin.</span></div>`; return; }
+  if (filter !== "all" && !S.points.some(p => p.type === filter)) filter = "all";
+  const h = heading();
+  let pts = S.points.filter(p => filter === "all" || p.type === filter).map(p => ({ p, d: pos ? dist(pos, p) : null, b: pos ? bearing(pos, p) : null }));
+  pts.sort((a, b) => a.d != null ? a.d - b.d : a.p.name.localeCompare(b.p.name));
+  el.innerHTML = pts.map(({ p, d, b }) => { const t = TYPES[p.type] || TYPES.other;
+    return `<button class="row" data-id="${p.id}"><span class="badge" style="background:${t.c}33">${t.e}</span>
+      <span style="min-width:0"><span class="nm">${esc(p.name)}</span><span class="sub">${esc(t.label)}${p.note ? " · " + esc(p.note) : ""}</span></span>
+      <span class="dist">${d != null ? `<span><b>${fmtDist(d)}</b><span>${dirName(b)}</span></span>${arrowSvg(h != null ? b - h : b)}` : `<span>—</span>`}</span></button>`; }).join("");
+  el.querySelectorAll(".row").forEach(r => r.onclick = () => openDetails(S.points.find(p => p.id === r.dataset.id)));
+}
+
+// ---------- sheet: details & editor ----------
+function openSheet(html) { $("sheetBody").innerHTML = html; $("sheet").hidden = false; $("scrim").hidden = false; }
+function closeSheet() { $("sheet").hidden = true; $("scrim").hidden = true; fixListeners.forEach(f => f.sheet && fixListeners.delete(f)); }
+$("scrim").onclick = closeSheet;
+
+function openDetails(p) {
+  if (!p) return; const t = TYPES[p.type] || TYPES.other;
+  const d = pos ? dist(pos, p) : null, b = pos ? bearing(pos, p) : null;
+  openSheet(`<div class="detail-top"><span class="badge" style="background:${t.c}33">${t.e}</span><div style="min-width:0"><h3>${esc(p.name)}</h3><div class="sub" style="color:var(--muted)">${esc(t.label)}</div></div></div>
+    ${d != null ? `<div><div class="big">${fmtDist(d)}</div><div style="color:var(--muted)">to the ${DIRW[Math.round(b / 45) % 8]} (${Math.round(b)}°)</div></div>` : ""}
+    ${p.note ? `<p style="margin:0">${esc(p.note)}</p>` : ""}
+    <div class="mono">${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}${p.acc ? " · saved " + fmtAcc(p.acc) : ""}</div>
+    <button class="btn" id="dGo">Take me there</button>
+    <div class="btnrow"><button class="btn ghost" id="dShow">Show on map</button><button class="btn ghost" id="dEdit">Edit</button></div>
+    <div class="btnrow"><button class="btn ghost" id="dCopy">Copy coordinates</button><button class="btn ghost" id="dDel">Delete</button></div>
+    <div class="confirm" id="dConfirm" hidden><span>Delete “${esc(p.name)}”?</span><div class="btnrow"><button class="btn danger" id="dYes">Delete</button><button class="btn ghost" id="dNo">Keep</button></div></div>`);
+  $("dGo").onclick = () => { closeSheet(); startNav(p.id); };
+  $("dShow").onclick = () => { closeSheet(); showTab("map"); const q = toXY(p.lat, p.lon); S.view.cx = q.x; S.view.cy = q.y; S.view.scale = Math.max(S.view.scale, 1); setFollow(false); save(); dirty(); };
+  $("dEdit").onclick = () => openEditor(p);
+  $("dCopy").onclick = async () => { const s = `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`; try { await navigator.clipboard.writeText(s); toast("Copied " + s); } catch (e) { toast(s); } };
+  $("dDel").onclick = () => { $("dConfirm").hidden = false; };
+  $("dNo").onclick = () => { $("dConfirm").hidden = true; };
+  $("dYes").onclick = () => { S.points = S.points.filter(x => x.id !== p.id); if (navTarget === p.id) stopNav(); save(true); closeSheet(); refreshAll(); toast("Deleted"); };
+}
+
+function openEditor(p, opts = {}) {
+  const isNew = !p;
+  const draft = p ? { ...p } : { id: uid(), type: "feeder", name: "", note: "", lat: opts.lat ?? null, lon: opts.lon ?? null, acc: null, created: Date.now() };
+  const nextName = type => { const n = S.points.filter(x => x.type === type).length + 1; return (TYPES[type] || TYPES.other).label + " " + n; };
+  let autoName = isNew;
+  if (isNew) draft.name = nextName(draft.type);
+  openSheet(`<h3>${isNew ? "New place" : "Edit place"}</h3>
+    <div class="types" id="eTypes">${Object.entries(TYPES).map(([k, t]) => `<button data-k="${k}" aria-pressed="${draft.type === k}"><span>${t.e}</span>${t.label}</button>`).join("")}</div>
+    <label class="field">Name<input id="eName" value="${esc(draft.name)}" maxlength="60" autocomplete="off"></label>
+    <label class="field">Note (optional)<textarea id="eNote" maxlength="300" placeholder="Corn, fill every 2 weeks · Lock code 1234 · Camera faces east">${esc(draft.note)}</textarea></label>
+    <div class="field">Location
+      <div class="coords"><input id="eLat" inputmode="decimal" placeholder="Latitude" value="${draft.lat != null ? draft.lat.toFixed(6) : ""}" aria-label="Latitude"><input id="eLon" inputmode="decimal" placeholder="Longitude" value="${draft.lon != null ? draft.lon.toFixed(6) : ""}" aria-label="Longitude"></div>
+      <span class="fixnote" id="eFix">${opts.how === "pin" ? "Placed where you held the map. You can type exact numbers too." : ""}</span>
+    </div>
+    <button class="btn ghost" id="eHere">Use my spot right now</button>
+    <div class="btnrow"><button class="btn" id="eSave">Save</button><button class="btn ghost" id="eCancel">Cancel</button></div>`);
+  $("eTypes").querySelectorAll("button").forEach(b => b.onclick = () => {
+    draft.type = b.dataset.k; $("eTypes").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    if (autoName) $("eName").value = nextName(draft.type);
+  });
+  $("eName").oninput = () => { autoName = false; };
+  const grab = async () => {
+    if (!pos) { $("eFix").textContent = "No GPS yet. Step outside and try again."; return; }
+    $("eHere").disabled = true; $("eSave").disabled = true; $("eFix").textContent = "Holding still for a good fix…";
+    const r = await averageFix(4000, a => { if (!$("sheet").hidden) $("eFix").textContent = "Holding still for a good fix… " + fmtAcc(a); });
+    if ($("sheet").hidden) return;
+    $("eHere").disabled = false; $("eSave").disabled = false;
+    if (!r) { $("eFix").textContent = "Couldn't get GPS. Try again."; return; }
+    draft.acc = Math.round(r.acc); $("eLat").value = r.lat.toFixed(6); $("eLon").value = r.lon.toFixed(6);
+    $("eFix").textContent = "Saved from GPS, accurate to about " + fmtAcc(r.acc) + (r.acc > 15 ? ". That's rough; open sky helps." : ".");
+  };
+  $("eHere").onclick = grab;
+  if (opts.how === "gps") grab();
+  $("eCancel").onclick = closeSheet;
+  $("eSave").onclick = () => {
+    const lat = parseFloat($("eLat").value), lon = parseFloat($("eLon").value);
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || isNaN(lat) || isNaN(lon)) { $("eFix").textContent = "Enter a latitude and longitude, or tap Use my spot right now."; return; }
+    if (draft.lat !== lat || draft.lon !== lon) { if (Math.abs((draft.lat ?? 999) - lat) > 1e-6 || Math.abs((draft.lon ?? 999) - lon) > 1e-6) { if (opts.how !== "gps" && !$("eFix").textContent.startsWith("Saved from GPS")) draft.acc = null; } }
+    draft.lat = lat; draft.lon = lon; draft.name = $("eName").value.trim() || (TYPES[draft.type] || TYPES.other).label; draft.note = $("eNote").value.trim(); draft.updated = Date.now();
+    setAnchor(lat, lon);
+    const i = S.points.findIndex(x => x.id === draft.id); if (i >= 0) S.points[i] = draft; else S.points.push(draft);
+    save(true); closeSheet(); refreshAll(); toast(isNew ? "Saved " + draft.name : "Updated");
+  };
+}
+
+// ---------- navigate ----------
+let wakeLock = null;
+async function startNav(id) {
+  navTarget = id; $("nav").hidden = false; $("compassBtn").hidden = compass != null && Date.now() - compassAt < 3000;
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {}
+  updateNav(); dirty();
+}
+function stopNav() { navTarget = null; $("nav").hidden = true; try { wakeLock?.release(); } catch (e) {} wakeLock = null; dirty(); }
+$("navStop").onclick = stopNav;
+$("compassBtn").onclick = startCompass;
+function updateNav() {
+  if (!navTarget) return; const t = S.points.find(p => p.id === navTarget); if (!t) return stopNav();
+  $("navName").textContent = t.name;
+  if (!pos) { $("navDist").textContent = "—"; $("navDir").textContent = "Waiting for GPS"; return; }
+  const d = dist(pos, t), b = bearing(pos, t), h = heading(), there = d <= Math.max(8, pos.acc);
+  $("navDist").textContent = there ? "You're there" : fmtDist(d);
+  $("navDist").classList.toggle("there", there);
+  $("navDir").textContent = there ? "Within GPS accuracy (" + fmtAcc(pos.acc) + ")" : "Head " + DIRW[Math.round(b / 45) % 8] + " · " + Math.round(b) + "°";
+  $("navArrow").style.transform = `rotate(${h != null ? b - h : b}deg)`;
+  $("navArrow").style.opacity = there ? .25 : 1;
+  $("navHint").textContent = h != null
+    ? (compass != null && Date.now() - compassAt < 3000 ? "Arrow follows your compass. Hold the phone flat and point the top where you walk." : "Arrow follows your walking direction. Keep walking for it to update.")
+    : "Arrow is pointing as if the top of the phone faces north. Turn on the compass, or start walking, for a live arrow.";
+}
+
+// ---------- settings ----------
+function setUnits(u) { S.units = u; $("uImp").setAttribute("aria-pressed", u === "imperial"); $("uMet").setAttribute("aria-pressed", u === "metric");
+  $("uImp").className = "btn " + (u === "imperial" ? "" : "ghost"); $("uMet").className = "btn " + (u === "metric" ? "" : "ghost"); save(); refreshAll(); if (pos) setGpsPill("GPS " + fmtAcc(pos.acc), pos.acc <= 10 ? "good" : pos.acc <= 30 ? "warn" : "bad"); }
+$("uImp").onclick = () => setUnits("imperial"); $("uMet").onclick = () => setUnits("metric");
+function setNight(on) { S.night = on; document.body.classList.toggle("night", on); $("nightBtn").setAttribute("aria-pressed", on); save(); }
+$("nightBtn").onclick = () => setNight(!S.night);
+function updateTrailInfo() {
+  let m = 0; for (let i = 1; i < S.track.length; i++) m += dist(S.track[i - 1], S.track[i]);
+  $("trailInfo").textContent = S.track.length > 1 ? `${fmtDist(m)} recorded${S.recording ? ", still recording" : ""}. Tap TRAIL on the map to start or stop.` : (S.recording ? "Recording. Start walking." : "No trail recorded. Tap TRAIL on the map to record where you walk.");
+  $("counts").textContent = S.points.length ? `${S.points.length} place${S.points.length === 1 ? "" : "s"} saved on this phone.` : "";
+}
+$("clrTrail").onclick = () => { S.track = []; save(true); updateTrailInfo(); dirty(); toast("Trail cleared"); };
+$("wipeBtn").onclick = () => { $("wipeConfirm").hidden = false; };
+$("wipeNo").onclick = () => { $("wipeConfirm").hidden = true; };
+$("wipeYes").onclick = () => { S.points = []; S.track = []; S.recording = false; $("recBtn").setAttribute("aria-pressed", false); stopNav(); save(true); $("wipeConfirm").hidden = true; refreshAll(); toast("Everything deleted"); };
+
+async function shareOrDownload(text, name, type) {
+  const file = new File([text], name, { type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+const today = () => new Date().toISOString().slice(0, 10);
+$("expBtn").onclick = () => shareOrDownload(JSON.stringify({ app: "ranch-map", version: 1, exported: new Date().toISOString(), points: S.points, track: S.track }), `ranch-map-${today()}.json`, "application/json");
+$("gpxBtn").onclick = () => {
+  const x = s => esc(s);
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Ranch Map" xmlns="http://www.topografix.com/GPX/1/1">\n` +
+    S.points.map(p => `<wpt lat="${p.lat}" lon="${p.lon}"><name>${x(p.name)}</name><desc>${x(p.note || "")}</desc><type>${x((TYPES[p.type] || TYPES.other).label)}</type></wpt>`).join("\n") +
+    (S.track.length > 1 ? `\n<trk><name>Ranch trail</name><trkseg>${S.track.map(t => `<trkpt lat="${t.lat}" lon="${t.lon}">${t.t ? `<time>${new Date(t.t).toISOString()}</time>` : ""}</trkpt>`).join("")}</trkseg></trk>` : "") + `\n</gpx>`;
+  shareOrDownload(gpx, `ranch-map-${today()}.gpx`, "application/gpx+xml");
+};
+$("impFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const text = await f.text(); let pts = [], trk = [];
+    if (/<gpx[\s>]/i.test(text)) {
+      const doc = new DOMParser().parseFromString(text, "application/xml");
+      pts = [...doc.getElementsByTagName("wpt")].map(w => ({ id: uid(), type: guessType(w.getElementsByTagName("name")[0]?.textContent || ""), name: (w.getElementsByTagName("name")[0]?.textContent || "Waypoint").trim(), note: (w.getElementsByTagName("desc")[0]?.textContent || "").trim(), lat: +w.getAttribute("lat"), lon: +w.getAttribute("lon"), created: Date.now() }));
+    } else {
+      const j = JSON.parse(text); pts = Array.isArray(j.points) ? j.points : []; trk = Array.isArray(j.track) ? j.track : [];
+    }
+    pts = pts.filter(p => p && isFinite(p.lat) && isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)
+      .map(p => ({ id: String(p.id || uid()), type: TYPES[p.type] ? p.type : "other", name: String(p.name || "Place").slice(0, 60), note: String(p.note || "").slice(0, 300), lat: +p.lat, lon: +p.lon, acc: p.acc ? +p.acc : null, created: p.created || Date.now(), updated: p.updated || null }));
+    let added = 0, updated = 0;
+    pts.forEach(p => { const i = S.points.findIndex(x => x.id === p.id); if (i >= 0) { S.points[i] = p; updated++; } else { S.points.push(p); added++; } });
+    if (trk.length && !S.track.length) S.track = trk.filter(t => isFinite(t.lat) && isFinite(t.lon)).slice(-30000);
+    if (pts.length) setAnchor(pts[0].lat, pts[0].lon);
+    save(true); refreshAll(); toast(`Loaded: ${added} new, ${updated} updated`);
+    if (added && !pos) { showTab("map"); fitAll(); }
+  } catch (err) { toast("That file isn't a Ranch Map backup or GPX file."); }
+};
+function guessType(n) { n = n.toLowerCase();
+  for (const [k, re] of [["feeder", /feed/], ["stand", /stand|blind/], ["pond", /pond|tank|lake/], ["gate", /gate/], ["house", /house|home|cabin/], ["barn", /barn|shed/], ["camera", /cam/], ["trough", /trough|water/], ["parking", /truck|park|road/]]) if (re.test(n)) return k;
+  return "other"; }
+
+// ---------- tabs ----------
+function showTab(v) {
+  ["map", "places", "more"].forEach(k => $(k).hidden = k !== v);
+  document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.view === v));
+  if (v === "map") requestAnimationFrame(resize);
+  if (v === "places") { renderFilters(); renderList(); }
+  if (v === "more") updateTrailInfo();
+}
+document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => showTab(b.dataset.view));
+function refreshAll() { renderFilters(); renderList(); updateTrailInfo(); dirty(); }
+
+// ---------- start ----------
+readColors();
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => { readColors(); dirty(); });
+window.addEventListener("resize", resize);
+setUnits(S.units); setNight(S.night); $("recBtn").setAttribute("aria-pressed", S.recording);
+resize(); startGPS(); refreshAll();
+if (S.anchor && S.points.length) { follow = false; $("followBtn").setAttribute("aria-pressed", false); }
+document.addEventListener("visibilitychange", async () => { if (!document.hidden && navTarget && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {} } });
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

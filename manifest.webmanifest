@@ -1,0 +1,16 @@
+{
+  "name": "Ranch Map",
+  "short_name": "Ranch Map",
+  "description": "Offline GPS for your ranch: save the house, feeders, ponds and gates, and get pointed back to them.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#121510",
+  "theme_color": "#2f4a22",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
