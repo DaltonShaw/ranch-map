@@ -60,8 +60,10 @@ main { position: relative; overflow: hidden; }
 .fab small { font-size: 10px; font-weight: 700; letter-spacing: .03em; }
 .fab[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .fab.rec[aria-pressed="true"] { background: var(--track); border-color: var(--track); color: #fff; }
-.mark { position: absolute; left: 50%; transform: translateX(-50%); bottom: 16px; border: 0; background: var(--accent); color: var(--accent-ink);
-  font-weight: 700; font-size: 17px; padding: 14px 26px; border-radius: 99px; box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; }
+.markbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 16px; display: flex; gap: 8px; }
+.mark { border: 0; background: var(--accent); color: var(--accent-ink);
+  font-weight: 700; font-size: 17px; padding: 14px 20px; border-radius: 99px; box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; }
+.mark.alt { background: var(--panel); color: var(--ink); box-shadow: var(--shadow), inset 0 0 0 2px var(--accent); }
 .maphint { position: absolute; left: max(12px, env(safe-area-inset-left, 0px)); right: 70px; top: 12px; background: var(--panel); border: 1px solid var(--line);
   border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
 .maphint b { font-size: 15px; }
@@ -168,7 +170,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
       <canvas id="cv" aria-label="Map of your saved places"></canvas>
       <div class="maphint" id="mapHint">
         <b>Waiting for GPS</b>
-        <span>Allow location when your phone asks. Then walk to a spot, like the house, and tap Mark spot. You can also press and hold the map to drop a pin.</span>
+        <span>Allow location when your phone asks. Then stand at a spot, like the house, and tap My spot. Or drag the map so the cross is where you want something and tap At cross.</span>
       </div>
       <div class="fab-col">
         <button class="fab" id="followBtn" aria-pressed="true" title="Center on me" aria-label="Center on me">◎</button>
@@ -178,7 +180,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
         <button class="fab" id="satBtn" aria-pressed="true" aria-label="Satellite photos"><small>SAT</small></button>
         <button class="fab rec" id="recBtn" aria-pressed="false" aria-label="Record my trail"><small>TRAIL</small></button>
       </div>
-      <button class="mark" id="markBtn">＋ Mark spot</button>
+      <div class="markbar"><button class="mark" id="markBtn">＋ My spot</button><button class="mark alt" id="crossBtn">✚ At cross</button></div>
     </section>
 
     <section class="view" id="places" hidden>
@@ -481,6 +483,11 @@ function draw() {
       const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 40); g.addColorStop(0, colors["--you"] + "aa"); g.addColorStop(1, colors["--you"] + "00"); ctx.fillStyle = g; ctx.fill(); ctx.restore(); }
     ctx.beginPath(); ctx.arc(X, Y, 9, 0, Math.PI * 2); ctx.fillStyle = colors["--you"]; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff"; ctx.stroke();
   }
+  // cross in the middle, for placing things
+  { const cx = W / 2, cy = H / 2; ctx.lineCap = "round";
+    for (const [w, c] of [[6, HALO], [2.5, INK]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath();
+      ctx.moveTo(cx - 20, cy); ctx.lineTo(cx - 6, cy); ctx.moveTo(cx + 6, cy); ctx.lineTo(cx + 20, cy);
+      ctx.moveTo(cx, cy - 20); ctx.lineTo(cx, cy - 6); ctx.moveTo(cx, cy + 6); ctx.lineTo(cx, cy + 20); ctx.stroke(); } }
   // north arrow
   ctx.save(); ctx.translate(26, 30); ctx.fillStyle = INK; ctx.strokeStyle = HALO; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(7, 6); ctx.lineTo(0, 2); ctx.lineTo(-7, 6); ctx.closePath(); ctx.stroke(); ctx.fill();
   ctx.font = "700 11px system-ui, sans-serif"; ctx.strokeText("N", 0, 16); ctx.fillText("N", 0, 16); ctx.restore();
@@ -652,6 +659,7 @@ function fitAll() {
   setFollow(false); save(); dirty();
 }
 $("recBtn").onclick = () => { S.recording = !S.recording; $("recBtn").setAttribute("aria-pressed", S.recording); save(true); toast(S.recording ? "Recording your trail" : "Trail stopped"); updateTrailInfo(); };
+$("crossBtn").onclick = () => { if (!S.view) { toast("Waiting for GPS."); return; } const ll = toLL(S.view.cx, S.view.cy); openEditor(null, { lat: ll.lat, lon: ll.lon, how: "cross" }); };
 $("markBtn").onclick = () => { if (!pos) { toast("Waiting for GPS. Step outside or wait a moment."); return; } openEditor(null, { how: "gps" }); };
 
 // ---------- places list ----------
@@ -669,7 +677,7 @@ function renderFilters() {
 }
 function renderList() {
   const el = $("list");
-  if (!S.points.length) { el.innerHTML = `<div class="empty"><b>No places yet</b><span>Stand at the deer feeder, gate or pond and tap Mark spot on the map. Or press and hold the map to drop a pin.</span></div>`; return; }
+  if (!S.points.length) { el.innerHTML = `<div class="empty"><b>No places yet</b><span>Stand at the deer feeder, gate or pond and tap My spot on the map. Or drag the map so the cross is on the spot and tap At cross.</span></div>`; return; }
   if (filter !== "all" && !S.points.some(p => p.type === filter)) filter = "all";
   const h = heading();
   let pts = S.points.filter(p => filter === "all" || p.type === filter).map(p => ({ p, d: pos ? dist(pos, p) : null, b: pos ? bearing(pos, p) : null }));
@@ -714,7 +722,7 @@ function openEditor(p, opts = {}) {
     <div class="types" id="eTypes">${Object.entries(TYPES).map(([k, t]) => `<button data-k="${k}" aria-pressed="${draft.type === k}"><span>${t.e}</span>${t.label}</button>`).join("")}</div>
     <label class="field">Name<input id="eName" value="${esc(draft.name)}" maxlength="60" autocomplete="off"></label>
     <label class="field">Note (optional)<textarea id="eNote" maxlength="300" placeholder="Corn, fill every 2 weeks · Lock code 1234 · Camera faces east">${esc(draft.note)}</textarea></label>
-    <p class="fixnote" id="eFix" style="margin:0">${opts.how === "pin" ? "Placed where you held the map." : isNew ? "" : "The location stays the same unless you tap the button below."}</p>
+    <p class="fixnote" id="eFix" style="margin:0">${opts.how === "pin" ? "Placed where you held the map." : opts.how === "cross" ? "Placed at the cross on the map." : isNew ? "" : "The location stays the same unless you tap the button below."}</p>
     <button class="btn ghost" id="eHere">${isNew ? "Use my spot right now" : "Move it to my spot right now"}</button>
     <div class="btnrow"><button class="btn" id="eSave">Save</button><button class="btn ghost" id="eCancel">Cancel</button></div>`);
   $("eTypes").querySelectorAll("button").forEach(b => b.onclick = () => {
