@@ -138,6 +138,20 @@ nav.tabs button[aria-selected="true"] { color: var(--accent); background: var(--
 .there { color: var(--good) !important; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); z-index: 30; background: var(--ink); color: var(--bg);
   padding: 10px 16px; border-radius: 10px; font-size: 14px; font-weight: 600; box-shadow: var(--shadow); max-width: 90%; text-align: center; }
+.hint { font-size: 13px; color: var(--muted); }
+#align { position: fixed; inset: 0; z-index: 25; background: var(--bg); display: grid; grid-template-rows: auto 1fr auto; }
+#align .top, #align .bot { background: var(--panel); display: flex; flex-direction: column; gap: 8px;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); }
+#align .bot { padding-top: 10px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); border-top: 1px solid var(--line); border-bottom: 0; }
+#alignView { overflow: auto; -webkit-overflow-scrolling: touch; background: #000; }
+#alWrap { position: relative; width: max-content; }
+#alignImg { display: block; max-width: none; }
+.amark { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 2px #000;
+  display: grid; place-items: center; color: #fff; font-weight: 800; pointer-events: none; }
+.amark.a1 { background: #d0602a; } .amark.a2 { background: #1f6fd1; }
+.photo-row { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.photo-row b { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { #navArrow { transition: none; } }
 </style>
 </head>
@@ -200,6 +214,14 @@ nav.tabs button[aria-selected="true"] { color: var(--accent); background: var(--
           <button class="btn ghost" id="clrTrail">Clear trail</button>
         </div>
         <div class="card">
+          <h2>Your own map photo</h2>
+          <p>Have a drone photo or aerial picture of your land? Add it here for a sharp map that works offline. You line it up using two places you already saved, like the house and the pond.</p>
+          <label class="btn" for="photoFile" style="text-align:center">Add a photo</label>
+          <input type="file" id="photoFile" accept="image/*" hidden>
+          <div id="photoList" class="list"></div>
+          <label class="field" id="photoOpWrap" hidden>How solid the photo looks<input type="range" id="photoOp" min="20" max="100" value="100"></label>
+        </div>
+        <div class="card">
           <h2>Satellite photos</h2>
           <p>Download photos of your land while you have signal. After that they show on the map with no signal. Do this inside the Ranch Map app on your home screen, not in Safari, because the two keep separate copies.</p>
           <label class="field">How much area
@@ -247,6 +269,16 @@ nav.tabs button[aria-selected="true"] { color: var(--accent); background: var(--
   <div class="btnrow" style="width:100%;max-width:420px">
     <button class="btn ghost" id="compassBtn">Turn on compass</button>
     <button class="btn" id="navStop">Stop</button>
+  </div>
+</div>
+
+<div id="align" hidden>
+  <div class="top"><b id="alStep">Step 1 of 2</b><span id="alText" class="hint"></span></div>
+  <div id="alignView"><div id="alWrap"><img id="alignImg" alt="Your photo"><div class="amark a1" id="alM1" hidden>1</div><div class="amark a2" id="alM2" hidden>2</div></div></div>
+  <div class="bot">
+    <label class="field" id="alPickWrap" hidden>This spot on the photo is<select id="alPick"></select></label>
+    <div class="btnrow"><button class="btn ghost" id="alZout">Zoom out</button><button class="btn ghost" id="alZin">Zoom in</button></div>
+    <div class="btnrow"><button class="btn ghost" id="alCancel">Cancel</button><button class="btn" id="alNext" disabled>Next</button></div>
   </div>
 </div>
 
@@ -406,6 +438,7 @@ function draw() {
   if (!S.anchor || !S.view) return;
   const v = S.view;
   if (S.sat) drawSat(v);
+  drawPhotos(v);
   const INK = S.sat ? "#ffffff" : colors["--ink"], HALO = S.sat ? "rgba(0,0,0,.75)" : colors["--label-halo"];
   // grid
   const step = niceStep(110 / v.scale);
@@ -805,6 +838,125 @@ $("satDel").onclick = () => { $("satDelConfirm").hidden = false; };
 $("satDelNo").onclick = () => { $("satDelConfirm").hidden = true; };
 $("satDelYes").onclick = async () => { try { await caches.delete(TILE_CACHE); } catch (e) {} tiles.clear(); $("satDelConfirm").hidden = true; satStored(); dirty(); toast("Photos deleted"); };
 
+// ---------- your own map photos (stored on this phone) ----------
+let photos = [], al = null;
+const DB = (() => { let p; return () => p || (p = new Promise((res, rej) => { const r = indexedDB.open("ranchmap", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("photos", { keyPath: "id" }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })); })();
+const dbReq = (mode, fn) => DB().then(db => new Promise((res, rej) => { const t = db.transaction("photos", mode); const q = fn(t.objectStore("photos")); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
+const dbAll = () => dbReq("readonly", st => st.getAll());
+const dbPut = o => dbReq("readwrite", st => st.put(o));
+const dbDel = id => dbReq("readwrite", st => st.delete(id));
+function photoRecord(p) { const { img, url, ...rest } = p; return rest; }
+function attachImg(p) { p.url = URL.createObjectURL(p.blob); p.img = new Image(); p.img.onload = () => dirty(); p.img.src = p.url; return p; }
+async function loadPhotos() { try { photos = (await dbAll()).map(attachImg); renderPhotos(); dirty(); } catch (e) {} }
+function photoXf(p) {
+  if (!p.a1 || !p.a2) return null;
+  const w1 = toXY(p.a1.lat, p.a1.lon), w2 = toXY(p.a2.lat, p.a2.lon);
+  const p1r = p.a1.u, p1i = -p.a1.v, dr = p.a2.u - p.a1.u, di = -(p.a2.v - p.a1.v), den = dr * dr + di * di, nr = w2.x - w1.x, ni = w2.y - w1.y;
+  const ar = (nr * dr + ni * di) / den, ai = (ni * dr - nr * di) / den;
+  return { ar, ai, br: w1.x - (ar * p1r - ai * p1i), bi: w1.y - (ar * p1i + ai * p1r) };
+}
+function drawPhotos(v) {
+  for (const p of photos) {
+    if (!p.visible || !p.img || !p.img.naturalWidth) continue; const t = photoXf(p); if (!t) continue;
+    const k = v.scale; ctx.save(); ctx.globalAlpha = (S.photoOp ?? 100) / 100;
+    ctx.transform(k * t.ar, -k * t.ai, k * t.ai, k * t.ar, k * (t.br - v.cx) + W / 2, H / 2 - k * (t.bi - v.cy));
+    ctx.drawImage(p.img, 0, 0, p.w, p.h); ctx.restore();
+  }
+}
+function fitPhoto(p) {
+  const t = photoXf(p); if (!t || !S.view) return;
+  const pts = [[0, 0], [p.w, 0], [0, p.h], [p.w, p.h]].map(([u, v]) => ({ x: t.ar * u + t.ai * v + t.br, y: t.ai * u - t.ar * v + t.bi }));
+  const xs = pts.map(q => q.x), ys = pts.map(q => q.y);
+  S.view.cx = (Math.min(...xs) + Math.max(...xs)) / 2; S.view.cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  S.view.scale = Math.max(0.01, Math.min(30, Math.min((W - 40) / (Math.max(...xs) - Math.min(...xs)), (H - 120) / (Math.max(...ys) - Math.min(...ys)))));
+  setFollow(false); save(); dirty();
+}
+function renderPhotos() {
+  const el = $("photoList");
+  el.innerHTML = photos.map(p => `<div class="card" style="padding:10px"><div class="photo-row"><b>${esc(p.name)}</b><span class="hint">${p.a1 ? (p.visible ? "On the map" : "Hidden") : "Not lined up yet"}</span></div>
+    <div class="btnrow"><button class="btn ghost" data-a="show" data-id="${p.id}">${p.visible ? "Hide" : "Show"}</button><button class="btn ghost" data-a="align" data-id="${p.id}">${p.a1 ? "Line up again" : "Line it up"}</button><button class="btn ghost" data-a="del" data-id="${p.id}">Delete</button></div>
+    <div class="confirm" id="pc-${p.id}" hidden><span>Delete this photo from the phone?</span><div class="btnrow"><button class="btn danger" data-a="delyes" data-id="${p.id}">Delete</button><button class="btn ghost" data-a="delno" data-id="${p.id}">Keep</button></div></div></div>`).join("");
+  $("photoOpWrap").hidden = !photos.length; $("photoOp").value = S.photoOp ?? 100;
+  el.querySelectorAll("button").forEach(b => b.onclick = async () => {
+    const p = photos.find(x => x.id === b.dataset.id); if (!p) return; const a = b.dataset.a;
+    if (a === "show") { p.visible = !p.visible; await dbPut(photoRecord(p)); renderPhotos(); dirty(); }
+    else if (a === "align") startAlign(p);
+    else if (a === "del") $("pc-" + p.id).hidden = false;
+    else if (a === "delno") $("pc-" + p.id).hidden = true;
+    else if (a === "delyes") { try { await dbDel(p.id); } catch (e) {} URL.revokeObjectURL(p.url); photos = photos.filter(x => x !== p); renderPhotos(); dirty(); toast("Photo deleted"); }
+  });
+}
+$("photoOp").oninput = () => { S.photoOp = +$("photoOp").value; save(); dirty(); };
+$("photoFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  toast("Opening photo…");
+  try {
+    const bmp = await createImageBitmap(f), k = Math.min(1, 4000 / Math.max(bmp.width, bmp.height));
+    const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k), c = document.createElement("canvas"); c.width = w; c.height = h;
+    c.getContext("2d").drawImage(bmp, 0, 0, w, h); if (bmp.close) bmp.close();
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.88)); if (!blob) throw new Error("encode");
+    const p = attachImg({ id: uid(), name: (f.name || "Photo").replace(/\.[^.]+$/, "").slice(0, 40) || "Photo", blob, w, h, a1: null, a2: null, visible: true });
+    photos.push(p); await dbPut(photoRecord(p)); renderPhotos(); startAlign(p);
+  } catch (err) { toast("Couldn't open that photo. Try a JPG or PNG."); }
+};
+function startAlign(p) {
+  if (S.points.length < 2 && !pos) { toast("Save at least two places first, like the house and the pond."); return; }
+  al = { p, step: 1, marks: [null, null], picks: [null, null], zoom: 1 };
+  $("alignImg").src = p.url; $("align").hidden = false;
+  requestAnimationFrame(() => { al.zoom = Math.min(1, $("alignView").clientWidth / p.w); sizeAlign(); alStepUI(); });
+}
+function sizeAlign() {
+  const img = $("alignImg"); img.style.width = al.p.w * al.zoom + "px"; img.style.height = al.p.h * al.zoom + "px";
+  [0, 1].forEach(i => { const m = $("alM" + (i + 1)), mk = al.marks[i]; m.hidden = !mk; if (mk) { m.style.left = mk.u * al.zoom + "px"; m.style.top = mk.v * al.zoom + "px"; } });
+}
+function zoomAlign(f) {
+  const v = $("alignView"), cu = (v.scrollLeft + v.clientWidth / 2) / al.zoom, cv2 = (v.scrollTop + v.clientHeight / 2) / al.zoom;
+  al.zoom = Math.max(Math.min(1, v.clientWidth / al.p.w) * 0.5, Math.min(4, al.zoom * f)); sizeAlign();
+  v.scrollLeft = cu * al.zoom - v.clientWidth / 2; v.scrollTop = cv2 * al.zoom - v.clientHeight / 2;
+}
+$("alZin").onclick = () => zoomAlign(1.6); $("alZout").onclick = () => zoomAlign(1 / 1.6);
+$("alignImg").addEventListener("click", e => {
+  if (!al) return; const r = $("alignImg").getBoundingClientRect();
+  al.marks[al.step - 1] = { u: (e.clientX - r.left) / al.zoom, v: (e.clientY - r.top) / al.zoom }; sizeAlign(); alStepUI();
+});
+function alStepUI() {
+  const i = al.step - 1, cur = al.picks[i], other = al.picks[1 - i];
+  $("alStep").textContent = `Step ${al.step} of 2`;
+  $("alText").textContent = al.marks[i] ? "Now pick which saved place that is. Tap the photo again to move the dot."
+    : al.step === 1 ? "Zoom in and tap a spot on the photo that you also saved as a place, like the house or a gate."
+    : "Tap a second spot, far from the first one, like the pond or a feeder.";
+  $("alPick").innerHTML = `<option value="">Choose…</option><option value="__here">Where I'm standing right now</option>` +
+    S.points.filter(p => !(other && other.id === p.id)).map(p => `<option value="${p.id}">${esc((TYPES[p.type] || TYPES.other).e + " " + p.name)}</option>`).join("");
+  $("alPick").value = cur ? cur.id : "";
+  $("alPickWrap").hidden = !al.marks[i];
+  $("alNext").textContent = al.step === 1 ? "Next" : "Done";
+  $("alNext").disabled = !(al.marks[i] && al.picks[i]);
+}
+$("alPick").onchange = async () => {
+  const i = al.step - 1, v = $("alPick").value;
+  if (!v) al.picks[i] = null;
+  else if (v === "__here") {
+    if (!pos) { toast("No GPS yet."); al.picks[i] = null; alStepUI(); return; }
+    $("alText").textContent = "Holding still for a good GPS fix…"; $("alNext").disabled = true;
+    const r = await averageFix(4000); if (!al) return;
+    al.picks[i] = r ? { id: "__here", lat: r.lat, lon: r.lon } : null; if (!r) toast("Couldn't get GPS.");
+  } else { const p = S.points.find(x => x.id === v); al.picks[i] = { id: p.id, lat: p.lat, lon: p.lon }; }
+  alStepUI();
+};
+$("alNext").onclick = async () => {
+  if (al.step === 1) { al.step = 2; alStepUI(); return; }
+  const [m1, m2] = al.marks, [g1, g2] = al.picks;
+  if (Math.hypot(m1.u - m2.u, m1.v - m2.v) < 40) { toast("The two dots are too close. Pick spots farther apart on the photo."); return; }
+  if (dist(g1, g2) < 15) { toast("Those two places are too close together. Pick places farther apart."); return; }
+  const p = al.p;
+  p.a1 = { u: m1.u, v: m1.v, lat: g1.lat, lon: g1.lon }; p.a2 = { u: m2.u, v: m2.v, lat: g2.lat, lon: g2.lon }; p.visible = true;
+  setAnchor(g1.lat, g1.lon);
+  try { await dbPut(photoRecord(p)); } catch (e) { toast("Couldn't save the photo. Phone storage may be full."); }
+  $("align").hidden = true; al = null; renderPhotos(); showTab("map"); fitPhoto(p); toast("Photo lined up");
+};
+$("alCancel").onclick = () => { $("align").hidden = true; al = null; renderPhotos(); };
+
 // ---------- tabs ----------
 function showTab(v) {
   ["map", "places", "more"].forEach(k => $(k).hidden = k !== v);
@@ -821,7 +973,7 @@ readColors();
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => { readColors(); dirty(); });
 window.addEventListener("resize", resize);
 setUnits(S.units); setNight(S.night); setSat(S.sat); $("recBtn").setAttribute("aria-pressed", S.recording);
-resize(); startGPS(); refreshAll();
+resize(); startGPS(); refreshAll(); loadPhotos();
 if (S.anchor && S.points.length) { follow = false; $("followBtn").setAttribute("aria-pressed", false); }
 document.addEventListener("visibilitychange", async () => { if (!document.hidden && navTarget && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {} } });
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
